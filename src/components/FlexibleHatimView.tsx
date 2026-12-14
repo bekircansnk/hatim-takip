@@ -2,23 +2,18 @@
 
 import { useMemo, useState } from "react";
 import {
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Layers,
-  Lock,
-  Trash2,
-  User,
-  X,
   AlertTriangle,
   BookOpen,
+  Check,
+  CheckCircle2,
+  Lock,
+  User,
+  X,
 } from "lucide-react";
 import {
   JuzSlot,
   computeJuzSlots,
   formatDateTR,
-  resolveClaimPageRange,
 } from "@/lib/calendar";
 import {
   claimSingleSegment,
@@ -60,7 +55,6 @@ export function FlexibleHatimView({
   onChangeUserName,
 }: FlexibleHatimViewProps) {
   const [nameInput, setNameInput] = useState(currentUserName);
-  const [expandedJuz, setExpandedJuz] = useState<number | null>(null);
   const [filterMode, setFilterMode] = useState<"all" | "mine" | "empty">("all");
   const [pendingClaim, setPendingClaim] = useState<PendingClaim | null>(null);
   const [confirmOwnerName, setConfirmOwnerName] = useState("");
@@ -92,27 +86,37 @@ export function FlexibleHatimView({
   }, [claims, pagesPerSegment]);
 
   const stats = useMemo(() => {
-    const totalPages = 30 * 20;
-    let claimedPages = 0;
-    let readPages = 0;
+    let totalSegmentsCount = 0;
+    let claimedSegmentsCount = 0;
+    let readSegmentsCount = 0;
+    let completedJuzCount = 0;
+    let claimedJuzCount = 0;
 
-    for (const c of claims) {
-      const { startPage, endPage } = resolveClaimPageRange(c, pagesPerSegment);
-      const count = Math.max(1, endPage - startPage + 1);
-      claimedPages += count;
-      if (c.isRead) readPages += count;
+    for (let juz = 1; juz <= 30; juz += 1) {
+      const slots = juzSlotsMap.get(juz) ?? [];
+      totalSegmentsCount += slots.length;
+      const claimedInJuz = slots.filter((s) => s.claim !== null).length;
+      const readInJuz = slots.filter((s) => s.claim?.isRead).length;
+      claimedSegmentsCount += claimedInJuz;
+      readSegmentsCount += readInJuz;
+      if (claimedInJuz > 0) claimedJuzCount += 1;
+      if (slots.length > 0 && readInJuz === slots.length) {
+        completedJuzCount += 1;
+      }
     }
 
-    const clampedClaimed = Math.min(totalPages, claimedPages);
-    const clampedRead = Math.min(totalPages, readPages);
+    const safeTotal = Math.max(1, totalSegmentsCount);
     return {
-      totalPages,
-      claimedPages: clampedClaimed,
-      readPages: clampedRead,
-      readPct: Math.round((clampedRead / totalPages) * 100),
-      claimedPct: Math.round((clampedClaimed / totalPages) * 100),
+      totalJuz: 30,
+      completedJuzCount,
+      claimedJuzCount,
+      totalSegmentsCount,
+      claimedSegmentsCount,
+      readSegmentsCount,
+      readPct: Math.min(100, Math.round((readSegmentsCount / safeTotal) * 100)),
+      claimedPct: Math.min(100, Math.round((claimedSegmentsCount / safeTotal) * 100)),
     };
-  }, [claims, pagesPerSegment]);
+  }, [juzSlotsMap]);
 
   function openClaimModal(next: PendingClaim) {
     setConfirmOwnerName(nameInput.trim() || activeName);
@@ -210,7 +214,7 @@ export function FlexibleHatimView({
       {/* Üst Özet & İsim/Filtre */}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="rounded-2xl border border-[#C5A059]/45 bg-gradient-to-br from-[#113821] to-[#1B5E20] p-5 text-white shadow-md lg:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-xl font-extrabold">{roomConfig.title}</h2>
               {roomConfig.targetEndDate && (
@@ -219,31 +223,66 @@ export function FlexibleHatimView({
                 </div>
               )}
               <p className="mt-1 text-xs text-white/80">
-                Yeni boş parçalar{" "}
-                <strong>
-                  {pagesPerSegment === 20
-                    ? "tam cüz (1–20. Sayfa)"
-                    : pagesPerSegment === 1
-                    ? "1'er sayfa"
-                    : `${pagesPerSegment}'er sayfa`}
-                </strong>{" "}
-                halinde paylaştırılır. Sayfa bölümü oda yöneticisi tarafından
-                Ayarlar sekmesinden değiştirilebilir.
+                {pagesPerSegment === 20
+                  ? "30 Cüz • Tam cüz olarak doğrudan karttan alınıp işaretlenir."
+                  : `30 Cüz • Her cüz ${Math.ceil(20 / pagesPerSegment)} parçaya (${pagesPerSegment === 1 ? "1'er sayfa" : `${pagesPerSegment}'er sayfa`}) bölünmüştür.`}
               </p>
             </div>
             <div className="text-right">
               <div className="font-mono text-2xl font-extrabold text-[#D4AF37]">
                 %{stats.readPct}
               </div>
-              <div className="text-[11px] text-white/75">
-                {stats.readPages} / {stats.totalPages} sayfa okundu
+              <div className="text-[11px] text-white/75">Tamamlandı</div>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-white/10 px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-white/70">
+                Okunan Cüz
+              </div>
+              <div className="mt-0.5 font-mono text-base font-extrabold text-white">
+                {stats.completedJuzCount}{" "}
+                <span className="text-xs font-semibold text-white/70">/ 30</span>
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/10 px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-white/70">
+                {pagesPerSegment === 20 ? "Alınan Cüz" : "Alınan Parça"}
+              </div>
+              <div className="mt-0.5 font-mono text-base font-extrabold text-[#D4AF37]">
+                {pagesPerSegment === 20
+                  ? stats.claimedJuzCount
+                  : stats.claimedSegmentsCount}{" "}
+                <span className="text-xs font-semibold text-white/70">
+                  / {pagesPerSegment === 20 ? 30 : stats.totalSegmentsCount}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/10 px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-white/70">
+                {pagesPerSegment === 20 ? "Boş Cüz" : "Okunan Parça"}
+              </div>
+              <div className="mt-0.5 font-mono text-base font-extrabold text-[#A7F3D0]">
+                {pagesPerSegment === 20
+                  ? 30 - stats.claimedJuzCount
+                  : stats.readSegmentsCount}{" "}
+                <span className="text-xs font-semibold text-white/70">
+                  {pagesPerSegment === 20
+                    ? "Cüz"
+                    : `/ ${stats.totalSegmentsCount}`}
+                </span>
               </div>
             </div>
           </div>
 
-          <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-white/15">
+          <div className="relative mt-4 h-2.5 w-full overflow-hidden rounded-full bg-white/15">
             <div
-              className="h-full rounded-full bg-[#D4AF37] transition-all"
+              className="absolute inset-y-0 left-0 rounded-full bg-white/30 transition-all"
+              style={{ width: `${stats.claimedPct}%` }}
+            />
+            <div
+              className="relative h-full rounded-full bg-[#D4AF37] transition-all"
               style={{ width: `${stats.readPct}%` }}
             />
           </div>
@@ -317,7 +356,6 @@ export function FlexibleHatimView({
             occupiedSlots.length > 0 &&
             occupiedSlots.every((s) => s.claim?.isRead);
           const isPartiallyClaimed = occupiedSlots.length > 0 && !allClaimed;
-          const isExpanded = expandedJuz === juz;
           const uniqueOwners = Array.from(
             new Set(occupiedSlots.map((s) => s.claim!.ownerName))
           );
@@ -338,9 +376,9 @@ export function FlexibleHatimView({
                 allRead
                   ? "border-2 border-[#1B7A3E] bg-[#EAF7EE] shadow-xs"
                   : allClaimed
-                  ? "border-2 border-amber-500/80 bg-amber-50 shadow-xs"
+                  ? "border-2 border-[#D49B27] bg-[#FEF3D6] shadow-xs"
                   : isPartiallyClaimed
-                  ? "border-2 border-sky-400/80 bg-sky-50/90 shadow-xs"
+                  ? "border-2 border-[#C5A059]/75 bg-[#FDF8EC] shadow-xs"
                   : "border border-[#113821]/15 bg-white"
               }`}
             >
@@ -358,11 +396,11 @@ export function FlexibleHatimView({
                         Tamamlandı
                       </span>
                     ) : allClaimed ? (
-                      <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                      <span className="rounded-full bg-[#B87D14] px-2 py-0.5 text-[10px] font-bold text-white">
                         Okunuyor
                       </span>
                     ) : isPartiallyClaimed ? (
-                      <span className="rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                      <span className="rounded-full bg-[#C5A059] px-2 py-0.5 text-[10px] font-bold text-white">
                         Kısmi Alındı
                       </span>
                     ) : null}
@@ -376,8 +414,8 @@ export function FlexibleHatimView({
                             allRead
                               ? "bg-[#1B7A3E]/15 text-[#113821]"
                               : allClaimed
-                              ? "bg-amber-200/80 text-amber-950"
-                              : "bg-sky-200/80 text-sky-950"
+                              ? "bg-[#FDE4A6] text-[#5C3A06]"
+                              : "bg-[#F5E6C4] text-[#5C410C]"
                           }`}
                         >
                           {owner}
@@ -559,118 +597,7 @@ export function FlexibleHatimView({
                       : "Okudum İşaretle"}
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => setExpandedJuz(isExpanded ? null : juz)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[#113821]/20 bg-[#FAF9F5] px-2.5 py-2 text-xs font-semibold text-[#113821] hover:bg-[#113821]/10"
-                >
-                  <Layers className="h-3.5 w-3.5" />
-                  {pagesPerSegment === 1
-                    ? "Sayfalar"
-                    : pagesPerSegment === 20
-                    ? "Detay"
-                    : `${pagesPerSegment}'er Sayfa`}
-                  {isExpanded ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
-                </button>
               </div>
-
-              {/* Açılır Sayfa Detayı */}
-              {isExpanded && (
-                <div className="mt-3 space-y-2 border-t border-[#113821]/10 pt-3">
-                  <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                    {slots.map((slot) => {
-                      const claim = slot.claim;
-                      const owned = claim
-                        ? isOwnedByDevice(
-                            claim.ownerDeviceId,
-                            claim.ownerName,
-                            deviceId,
-                            activeName
-                          )
-                        : false;
-
-                      return (
-                        <div
-                          key={slot.key}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#113821]/10 bg-[#FAF9F5] px-3 py-2 text-xs"
-                        >
-                          <div>
-                            <span className="font-bold text-[#113821]">
-                              {juz}. Cüz • {slot.label}
-                            </span>
-                            <div className="text-[11px] text-[#14261C]/65">
-                              {claim ? claim.ownerName : "Boş"}
-                            </div>
-                          </div>
-
-                          {!claim ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openClaimModal({
-                                  kind: "single",
-                                  juz,
-                                  slot,
-                                  summaryLabel: `${juz}. Cüz • ${slot.label}`,
-                                })
-                              }
-                              className="rounded-lg bg-[#113821] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#1B5E20]"
-                            >
-                              Al
-                            </button>
-                          ) : owned ? (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  toggleSegmentRead(roomConfig.id, claim)
-                                }
-                                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                                  claim.isRead
-                                    ? "bg-[#1B7A3E] text-white"
-                                    : "border border-[#1B7A3E]/40 bg-white text-[#1B7A3E]"
-                                }`}
-                              >
-                                {claim.isRead ? "Okundu" : "Okudum"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPendingRelease({
-                                    claim,
-                                    label: `${juz}. Cüz • ${slot.label}`,
-                                  })
-                                }
-                                aria-label="Bırak"
-                                className="rounded-lg p-1 text-red-600 hover:bg-red-50"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ) : (
-                            <span
-                              title="Bu parça başka bir katılımcı tarafından alınmıştır"
-                              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-                                claim.isRead
-                                  ? "bg-[#1B7A3E]/15 text-[#1B7A3E]"
-                                  : "bg-[#113821]/10 text-[#113821]/70"
-                              }`}
-                            >
-                              <Lock className="h-3 w-3" />
-                              {claim.isRead ? "Okundu" : "Alındı"}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
           );
         })}

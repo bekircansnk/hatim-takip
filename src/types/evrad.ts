@@ -105,10 +105,19 @@ export interface ReadyMadeTemplate {
 
 export type RisaleEdition = "RNK" | "ENVAR" | "SERBEST";
 
+export type RisaleReadingStyle = "daily_pages" | "section_split";
+
+export interface RisaleBookChapter {
+  id: string;
+  label: string;
+  estimatedMinutes?: number;
+}
+
 export interface RisaleBook {
   id: string;
   name: string;
   shortName: string;
+  chapters?: RisaleBookChapter[];
 }
 
 export interface EvradRoomItemPart {
@@ -119,7 +128,7 @@ export interface EvradRoomItemPart {
 
 export interface EvradRoomItem {
   id: string;
-  refType: "buyuk_cevsen" | "catalog" | "risale_kulliyat";
+  refType: "buyuk_cevsen" | "catalog" | "risale_kulliyat" | "custom";
   refId: string;
   title: string;
   shortTitle: string;
@@ -142,10 +151,14 @@ export interface EvradRoomConfig {
   intention?: string;
   creatorName?: string;
   creatorDeviceId: string;
+  adminPin?: string;
+  targetEndDate?: string;
   createdAt: string;
   updatedAt: string;
   risaleEdition?: RisaleEdition;
+  risaleReadingStyle?: RisaleReadingStyle;
   risaleDailyPages?: number;
+  risaleBookIds?: string[];
   items: EvradRoomItem[];
 }
 
@@ -168,5 +181,8 @@ export interface EvradRoomSummary {
   roomName: string;
   templateId: string;
   intention?: string;
+  creatorName?: string;
+  isOwner?: boolean;
+  itemCount?: number;
   updatedAt: string;
 }

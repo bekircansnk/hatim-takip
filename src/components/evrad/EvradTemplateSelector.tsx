@@ -1,25 +1,31 @@
 "use client";
 
-import React, { useMemo, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   Check,
   ChevronRight,
+  DoorOpen,
   FolderOpen,
+  KeyRound,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   BUYUK_CEVSEN_SECTIONS,
   READY_MADE_TEMPLATES,
+  RISALE_BOOK_PRESETS,
   RISALE_DAILY_PAGE_OPTIONS,
-  RISALE_EDITIONS,
   RISALE_KULLIYAT_BOOKS,
+  RISALE_READING_STYLES,
   SURE_DUA_SALAVAT_ZIKIR_CATALOG,
   buildEvradRoomItemFromCatalog,
   buildEvradRoomItemFromRisale,
@@ -27,10 +33,14 @@ import {
 } from "@/lib/evradCatalog";
 import {
   createEvradRoom,
-  generateEvradRoomCode,
+  formatEvradErrorMessage,
+  generateEvradAdminPin,
+  generateUniqueEvradRoomCode,
   getOrCreateEvradDeviceId,
   getSavedEvradParticipantName,
   listMyEvradRooms,
+  normalizeEvradRoomId,
+  removeEvradRoomFromMyList,
   saveEvradParticipantName,
 } from "@/lib/evradStore";
 import {
@@ -38,21 +48,51 @@ import {
   EvradRoomItem,
   EvradRoomSummary,
   ReadyMadeTemplate,
-  RisaleEdition,
+  RisaleReadingStyle,
 } from "@/types/evrad";
+import { HatimDatePicker } from "@/components/HatimDatePicker";
 
 interface DraftTemplateItem {
   key: string;
-  refType: "buyuk_cevsen" | "catalog" | "risale_kulliyat";
+  refType: "buyuk_cevsen" | "catalog" | "risale_kulliyat" | "custom";
   refId: string;
   enabled: boolean;
   splitPresetId?: string;
   targetCount?: number;
+  customTitle?: string;
+  customKind?: "pool" | "parts";
+  customUnitLabel?: string;
+  customPartsText?: string;
 }
 
 type AudienceFilter = "all" | "genel" | "nur_talebeleri";
 
 const EMPTY_ROOMS: EvradRoomSummary[] = [];
+
+const CUSTOM_TEMPLATE: ReadyMadeTemplate = {
+  id: "tpl_ozel_program",
+  name: "Özel Evrâd & Zikir Odası",
+  badge: "Sıfırdan Kur",
+  audience: "her_ikisi",
+  description:
+    "İstediğiniz sure, salavat, zikir, Büyük Cevşen bölümü veya Risale-i Nur okumasını bir araya getirip özel oda açın.",
+  occasionTags: ["ozel"],
+  items: [],
+  estimatedParticipantCount: "Esnek",
+};
+
+function formatShortDateTR(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("tr-TR", {
+      timeZone: "Europe/Istanbul",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
+}
 
 function subscribeNoop() {
   return () => {};
@@ -66,11 +106,15 @@ export function EvradTemplateSelector() {
     () => false
   );
 
+  const [roomsRefreshTick, setRoomsRefreshTick] = useState(0);
   const recentRooms = useMemo<EvradRoomSummary[]>(() => {
     if (!isClient) return EMPTY_ROOMS;
+    void roomsRefreshTick;
     return listMyEvradRooms();
-  }, [isClient]);
+  }, [isClient, roomsRefreshTick]);
 
+  const [showAllRecent, setShowAllRecent] = useState(false);
+  const [joinCodeInput, setJoinCodeInput] = useState("");
   const [audienceFilter, setAudienceFilter] = useState<AudienceFilter>("all");
   const [selectedTemplate, setSelectedTemplate] =
     useState<ReadyMadeTemplate | null>(null);
@@ -80,20 +124,44 @@ export function EvradTemplateSelector() {
   const [creatorName, setCreatorName] = useState(() =>
     typeof window !== "undefined" ? getSavedEvradParticipantName() : ""
   );
+  const [adminPin, setAdminPin] = useState("1453");
+  const [targetEndDate, setTargetEndDate] = useState("");
   const [draftItems, setDraftItems] = useState<DraftTemplateItem[]>([]);
 
-  // Risale-i Nur özelleştirme alanları
-  const [risaleEdition, setRisaleEdition] = useState<RisaleEdition>("RNK");
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      setAdminPin(generateEvradAdminPin());
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  // Risale-i Nur özelleştirme alanları (yayınevi bağımsız)
+  const [risaleReadingStyle, setRisaleReadingStyle] =
+    useState<RisaleReadingStyle>("daily_pages");
   const [risaleDailyPages, setRisaleDailyPages] = useState<number>(10);
   const [selectedRisaleBooks, setSelectedRisaleBooks] = useState<string[]>(() =>
     RISALE_KULLIYAT_BOOKS.map((b) => b.id)
   );
 
-  // Bileşik odaya ekstra kalem ekleme
+  // Bileşik odaya ekstra kalem veya özel zikir ekleme
   const [showAddCatalog, setShowAddCatalog] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customTitle, setCustomTitle] = useState("");
+  const [customKind, setCustomKind] = useState<"pool" | "parts">("pool");
+  const [customTarget, setCustomTarget] = useState(100);
+  const [customUnit, setCustomUnit] = useState("adet");
+  const [customPartsText, setCustomPartsText] = useState("");
+
   const [isCreating, setIsCreating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    roomName?: boolean;
+    creatorName?: boolean;
+  }>({});
+
+  const roomNameInputRef = useRef<HTMLInputElement | null>(null);
+  const creatorNameInputRef = useRef<HTMLInputElement | null>(null);
 
   const filteredTemplates = useMemo(() => {
     if (audienceFilter === "all") return READY_MADE_TEMPLATES;
@@ -104,10 +172,13 @@ export function EvradTemplateSelector() {
 
   const handleSelectTemplate = (tpl: ReadyMadeTemplate) => {
     setSelectedTemplate(tpl);
-    setRoomName(tpl.name);
+    setRoomName(tpl.id === "tpl_ozel_program" ? "" : tpl.name);
     setIntention("");
+    setTargetEndDate("");
     setErrorMsg(null);
-    setShowAddCatalog(false);
+    setFieldErrors({});
+    setShowAddCatalog(tpl.id === "tpl_ozel_program");
+    setShowCustomForm(false);
     setCatalogSearch("");
 
     const initialDrafts: DraftTemplateItem[] = tpl.items.map((item, idx) => ({
@@ -119,6 +190,92 @@ export function EvradTemplateSelector() {
       targetCount: item.defaultTargetCount,
     }));
     setDraftItems(initialDrafts);
+  };
+
+  const handleJoinEvradByCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = joinCodeInput.trim();
+    if (!raw) return;
+    if (raw.startsWith("http://") || raw.startsWith("https://")) {
+      try {
+        const parsed = new URL(raw);
+        const match = parsed.pathname.match(/\/evrad\/([^/?#]+)/);
+        if (match?.[1]) {
+          router.push(`/evrad/${normalizeEvradRoomId(decodeURIComponent(match[1]))}`);
+          return;
+        }
+      } catch {
+        // kod olarak devam et
+      }
+    }
+    router.push(`/evrad/${normalizeEvradRoomId(raw)}`);
+  };
+
+  const addRisaleToDraft = () => {
+    const already = draftItems.some((d) => d.refType === "risale_kulliyat");
+    if (already) {
+      setDraftItems((prev) =>
+        prev.map((d) =>
+          d.refType === "risale_kulliyat" ? { ...d, enabled: true } : d
+        )
+      );
+      setShowAddCatalog(false);
+      return;
+    }
+    setDraftItems((prev) => [
+      ...prev,
+      {
+        key: `custom_risale_${Date.now()}`,
+        refType: "risale_kulliyat",
+        refId: "kulliyat_14_kitap",
+        enabled: true,
+        targetCount: risaleDailyPages,
+      },
+    ]);
+    setShowAddCatalog(false);
+  };
+
+  const handleAddCustomDraftItem = () => {
+    const title = customTitle.trim();
+    if (!title) return;
+
+    if (customKind === "parts") {
+      const partLines = customPartsText
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const safeParts = partLines.length > 0 ? partLines.join(", ") : `${title} (Tam)`;
+      setDraftItems((prev) => [
+        ...prev,
+        {
+          key: `custom_user_${Date.now()}`,
+          refType: "custom",
+          refId: `custom_${Date.now()}`,
+          enabled: true,
+          customTitle: title,
+          customKind: "parts",
+          customPartsText: safeParts,
+        },
+      ]);
+    } else {
+      setDraftItems((prev) => [
+        ...prev,
+        {
+          key: `custom_user_${Date.now()}`,
+          refType: "custom",
+          refId: `custom_${Date.now()}`,
+          enabled: true,
+          customTitle: title,
+          customKind: "pool",
+          targetCount: Math.max(1, customTarget || 1),
+          customUnitLabel: customUnit.trim() || "adet",
+        },
+      ]);
+    }
+    setCustomTitle("");
+    setCustomPartsText("");
+    setShowCustomForm(false);
+    setShowAddCatalog(false);
   };
 
   const toggleDraftItem = (key: string) => {
@@ -232,14 +389,38 @@ export function EvradTemplateSelector() {
     if (!selectedTemplate) return;
 
     const cleanName = roomName.trim();
+    const cleanCreator = creatorName.trim();
+    const nextFieldErrors: { roomName?: boolean; creatorName?: boolean } = {};
+
     if (!cleanName) {
-      setErrorMsg("Lütfen oda için bir isim yazın.");
+      nextFieldErrors.roomName = true;
+    }
+    if (!cleanCreator) {
+      nextFieldErrors.creatorName = true;
+    }
+
+    if (nextFieldErrors.roomName || nextFieldErrors.creatorName) {
+      setFieldErrors(nextFieldErrors);
+      if (nextFieldErrors.roomName && nextFieldErrors.creatorName) {
+        setErrorMsg("Lütfen oda adını ve kurucu (kendi) adınızı yazın.");
+        roomNameInputRef.current?.focus();
+        roomNameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (nextFieldErrors.roomName) {
+        setErrorMsg("Lütfen oda için bir isim yazın.");
+        roomNameInputRef.current?.focus();
+        roomNameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        setErrorMsg("Lütfen oda kurucusu olarak adınızı yazın.");
+        creatorNameInputRef.current?.focus();
+        creatorNameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
       return;
     }
 
+    setFieldErrors({});
     const activeDrafts = draftItems.filter((d) => d.enabled);
     if (activeDrafts.length === 0) {
-      setErrorMsg("En az bir bölüm veya zikir/sure seçili olmalıdır.");
+      setErrorMsg("En az bir bölüm, zikir, sure veya Risale-i Nur seçili olmalıdır.");
       return;
     }
 
@@ -273,44 +454,135 @@ export function EvradTemplateSelector() {
           builtItems.push(
             buildEvradRoomItemFromRisale(
               selectedRisaleBooks,
-              risaleEdition,
+              risaleReadingStyle,
               risaleDailyPages
             )
           );
+        } else if (draft.refType === "custom" && draft.customTitle) {
+          if (draft.customKind === "parts") {
+            const rawParts = (draft.customPartsText || draft.customTitle)
+              .split(/[\n,]+/)
+              .map((p) => p.trim())
+              .filter(Boolean);
+            const parts = rawParts.map((label, idx) => ({
+              id: `${draft.refId}_p_${idx + 1}`,
+              label,
+            }));
+            builtItems.push({
+              id: draft.refId,
+              refType: "custom",
+              refId: draft.refId,
+              title: draft.customTitle,
+              shortTitle: draft.customTitle.slice(0, 28),
+              description: "Kurucu tarafından eklenen özel bölümlü okuma.",
+              kind: "parts",
+              parts,
+            });
+          } else {
+            const target = Math.max(1, draft.targetCount ?? 100);
+            const presets = [1, 5, 10, 25, 50, 100].filter((p) => p <= target);
+            builtItems.push({
+              id: draft.refId,
+              refType: "custom",
+              refId: draft.refId,
+              title: draft.customTitle,
+              shortTitle: draft.customTitle.slice(0, 28),
+              description: "Kurucu tarafından eklenen özel zikir/okuma hedefi.",
+              kind: "pool",
+              targetCount: target,
+              quickClaimPresets: presets.length > 0 ? presets : [1],
+              unitLabel: draft.customUnitLabel || "adet",
+            });
+          }
         }
       }
 
       const deviceId = getOrCreateEvradDeviceId();
-      const cleanCreator = creatorName.trim();
-      if (cleanCreator) {
-        saveEvradParticipantName(cleanCreator);
-      }
+      saveEvradParticipantName(cleanCreator);
 
-      const roomId = generateEvradRoomCode();
+      const roomId = await generateUniqueEvradRoomCode();
       const now = new Date().toISOString();
+      const safePin = adminPin.trim() || generateEvradAdminPin();
 
       const config: EvradRoomConfig = {
         roomId,
         roomName: cleanName,
         templateId: selectedTemplate.id,
         intention: intention.trim() || undefined,
-        creatorName: cleanCreator || undefined,
+        creatorName: cleanCreator,
         creatorDeviceId: deviceId,
+        adminPin: safePin,
+        targetEndDate: targetEndDate || undefined,
         createdAt: now,
         updatedAt: now,
         ...(activeDrafts.some((d) => d.refType === "risale_kulliyat")
-          ? { risaleEdition, risaleDailyPages }
+          ? {
+              risaleReadingStyle,
+              risaleDailyPages,
+              risaleBookIds: selectedRisaleBooks,
+            }
           : {}),
         items: builtItems,
       };
 
       await createEvradRoom(config);
       router.push(`/evrad/${roomId}`);
-    } catch {
-      setErrorMsg("Oda oluşturulurken bir sorun oluştu. Tekrar deneyin.");
+    } catch (err) {
+      console.error("[EvradTemplateSelector] Oda oluşturma hatası:", err);
+      setErrorMsg(formatEvradErrorMessage(err));
       setIsCreating(false);
     }
   };
+
+  const draftPreviewStats = useMemo(() => {
+    const active = draftItems.filter((d) => d.enabled);
+    let partsCount = 0;
+    let poolItemsCount = 0;
+    for (const d of active) {
+      if (d.refType === "buyuk_cevsen") {
+        const sec = BUYUK_CEVSEN_SECTIONS.find((s) => s.id === d.refId);
+        if (!sec) continue;
+        const preset =
+          sec.splitPresets.find((p) => p.id === d.splitPresetId) ||
+          sec.splitPresets.find((p) => p.isDefault) ||
+          sec.splitPresets[0];
+        if (
+          (sec.splitMode === "count_pool" && preset.id !== "sekine_1_tam") ||
+          (sec.id === "bc_cevsenul_kebir" &&
+            preset.id === "bab_100" &&
+            (d.targetCount ?? 1) > 1)
+        ) {
+          poolItemsCount += 1;
+        } else {
+          partsCount += preset.partCount;
+        }
+      } else if (d.refType === "risale_kulliyat") {
+        const chosen = RISALE_KULLIYAT_BOOKS.filter((b) =>
+          selectedRisaleBooks.includes(b.id)
+        );
+        if (risaleReadingStyle === "section_split") {
+          partsCount += chosen.reduce(
+            (s, b) => s + (b.chapters ? b.chapters.length : 1),
+            0
+          );
+        } else {
+          partsCount += chosen.length;
+        }
+      } else if (d.refType === "custom") {
+        if (d.customKind === "parts") {
+          partsCount += Math.max(
+            1,
+            (d.customPartsText || "").split(/[\n,]+/).filter((s) => s.trim()).length
+          );
+        } else {
+          poolItemsCount += 1;
+        }
+      } else {
+        poolItemsCount += 1;
+      }
+    }
+    return { activeCount: active.length, partsCount, poolItemsCount };
+  }, [draftItems, risaleReadingStyle, selectedRisaleBooks]);
 
   return (
     <div className="min-h-screen bg-[#FAF9F5] text-[#14261C]">
@@ -348,50 +620,127 @@ export function EvradTemplateSelector() {
               </p>
             </section>
 
+            {/* Kod ile Hızlı Evrâd Odasına Katıl */}
+            <section className="rounded-2xl bg-white border border-[#E5E0D5] p-4 sm:p-5 shadow-sm">
+              <form
+                onSubmit={handleJoinEvradByCode}
+                className="flex flex-col sm:flex-row sm:items-center gap-3"
+              >
+                <div className="flex items-center gap-2 text-sm font-bold text-[#113821] shrink-0">
+                  <DoorOpen className="w-4 h-4 text-[#C5A059]" />
+                  Evrâd Odasına Katıl:
+                </div>
+                <div className="flex flex-1 items-center gap-2">
+                  <input
+                    type="text"
+                    value={joinCodeInput}
+                    onChange={(e) => setJoinCodeInput(e.target.value)}
+                    placeholder="4 haneli oda kodu veya paylaşım linki..."
+                    className="flex-1 min-w-0 rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!joinCodeInput.trim()}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-[#113821] hover:bg-[#1B5E20] disabled:opacity-45 text-white text-sm font-bold shrink-0 transition-colors"
+                  >
+                    Gir
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </form>
+            </section>
+
             {/* Daha Önce Açılan/Katılınan Odalar */}
             {recentRooms.length > 0 && (
               <section className="space-y-3">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-[#113821]/80 flex items-center gap-2">
-                  <FolderOpen className="w-4 h-4 text-[#C5A059]" />
-                  Son Evrâd Odalarım
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {recentRooms.slice(0, 4).map((room) => (
-                    <Link
-                      key={room.roomId}
-                      href={`/evrad/${room.roomId}`}
-                      className="flex items-center justify-between gap-3 p-4 rounded-xl bg-white border border-[#E5E0D5] hover:border-[#1B7A3E] hover:shadow-sm transition-all"
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-[#113821]/80 flex items-center gap-2">
+                    <FolderOpen className="w-4 h-4 text-[#C5A059]" />
+                    Son Evrâd Odalarım ({recentRooms.length})
+                  </h2>
+                  {recentRooms.length > 4 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllRecent((v) => !v)}
+                      className="text-xs font-bold text-[#113821] hover:underline"
                     >
-                      <div className="min-w-0">
-                        <div className="font-bold text-[#14261C] truncate">
-                          {room.roomName}
-                        </div>
-                        {room.intention && (
-                          <div className="text-xs text-[#14261C]/70 truncate mt-0.5">
-                            Niyet: {room.intention}
+                      {showAllRecent ? "İlk 4'ü Göster" : "Tümünü Göster"}
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {(showAllRecent ? recentRooms : recentRooms.slice(0, 4)).map(
+                    (room) => (
+                      <div
+                        key={room.roomId}
+                        className="flex items-center justify-between gap-2 p-3.5 rounded-xl bg-white border border-[#E5E0D5] hover:border-[#1B7A3E] hover:shadow-sm transition-all"
+                      >
+                        <Link
+                          href={`/evrad/${room.roomId}`}
+                          className="min-w-0 flex-1"
+                        >
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#FAF9F5] border border-[#D5CFC2] text-[#113821]">
+                              #{room.roomId}
+                            </span>
+                            {room.isOwner && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#D4AF37]/20 text-[#7A5912]">
+                                Yönetici
+                              </span>
+                            )}
+                            {room.updatedAt && (
+                              <span className="text-[11px] text-[#14261C]/55">
+                                {formatShortDateTR(room.updatedAt)}
+                              </span>
+                            )}
                           </div>
-                        )}
+                          <div className="font-bold text-[#14261C] truncate mt-1">
+                            {room.roomName}
+                          </div>
+                          {room.intention && (
+                            <div className="text-xs text-[#14261C]/70 truncate mt-0.5">
+                              Niyet: {room.intention}
+                            </div>
+                          )}
+                        </Link>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeEvradRoomFromMyList(room.roomId);
+                              setRoomsRefreshTick((t) => t + 1);
+                            }}
+                            title="Listeden kaldır"
+                            aria-label="Listeden kaldır"
+                            className="p-2 rounded-lg text-[#14261C]/45 hover:text-red-700 hover:bg-red-50 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                          <Link
+                            href={`/evrad/${room.roomId}`}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#113821] bg-[#EAF7EE] px-3 py-2 rounded-lg hover:bg-[#D5EFE0]"
+                          >
+                            Aç
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
                       </div>
-                      <span className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-[#113821] bg-[#EAF7EE] px-2.5 py-1.5 rounded-lg">
-                        Aç
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </span>
-                    </Link>
-                  ))}
+                    )
+                  )}
                 </div>
               </section>
             )}
 
             {/* Kitle Filtresi */}
             <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <h2 className="text-lg font-bold text-[#113821]">
                   Hazır Program Seçin
                 </h2>
-                <div className="inline-flex rounded-xl bg-white p-1 border border-[#E5E0D5]">
+                <div className="grid grid-cols-3 sm:inline-flex rounded-xl bg-white p-1 border border-[#E5E0D5]">
                   {(
                     [
-                      { id: "all", label: "Tümü (8)" },
+                      { id: "all", label: `Tümü (${READY_MADE_TEMPLATES.length})` },
                       { id: "genel", label: "Genel & Aile" },
                       { id: "nur_talebeleri", label: "Nur Talebeleri" },
                     ] as const
@@ -400,7 +749,7 @@ export function EvradTemplateSelector() {
                       key={tab.id}
                       type="button"
                       onClick={() => setAudienceFilter(tab.id)}
-                      className={`px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors ${
+                      className={`px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors text-center ${
                         audienceFilter === tab.id
                           ? "bg-[#113821] text-white"
                           : "text-[#14261C]/75 hover:bg-[#FAF9F5]"
@@ -412,7 +761,7 @@ export function EvradTemplateSelector() {
                 </div>
               </div>
 
-              {/* 8 Hazır Program Vitrini */}
+              {/* 8 Hazır Program Vitrini + Özel Oda Kartı */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {filteredTemplates.map((tpl) => (
                   <button
@@ -443,12 +792,41 @@ export function EvradTemplateSelector() {
                     </div>
                   </button>
                 ))}
+
+                {/* Sıfırdan Özel Program Kartı */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectTemplate(CUSTOM_TEMPLATE)}
+                  className="text-left group rounded-2xl bg-gradient-to-br from-[#FAF6EA] to-white border-2 border-dashed border-[#C5A059]/70 hover:border-[#113821] p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-lg font-bold text-[#113821] flex items-center gap-2">
+                        <Plus className="w-5 h-5 text-[#C5A059]" />
+                        {CUSTOM_TEMPLATE.name}
+                      </h3>
+                      <span className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full bg-white border border-[#C5A059]/50 text-[#8A6B2E]">
+                        {CUSTOM_TEMPLATE.badge}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm text-[#14261C]/80 leading-relaxed">
+                      {CUSTOM_TEMPLATE.description}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-[#E5DFCD] text-xs font-semibold text-[#113821]/80">
+                    <span>İstediğiniz zikir, sure ve bölümü birleştirin</span>
+                    <span className="inline-flex items-center gap-1 text-[#113821] group-hover:translate-x-0.5 transition-transform">
+                      Özel Oda Kur
+                      <ChevronRight className="w-4 h-4" />
+                    </span>
+                  </div>
+                </button>
               </div>
             </section>
           </>
         ) : (
           /* Seçilen Şablonu Özelleştirme Ekranı */
-          <form onSubmit={handleCreateRoom} className="space-y-6">
+          <form onSubmit={handleCreateRoom} noValidate className="space-y-6">
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
@@ -472,41 +850,124 @@ export function EvradTemplateSelector() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-semibold text-[#14261C] mb-1.5">
-                    Oda Adı
+                    Oda Adı <span className="text-red-600">*</span>
                   </label>
-                  <input
-                    type="text"
-                    value={roomName}
-                    onChange={(e) => setRoomName(e.target.value)}
-                    placeholder="Örn: Ailemiz Şifa Cevşeni"
-                    className="w-full rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 text-base focus:outline-none focus:border-[#113821]"
-                    required
-                  />
+                  <div className="relative">
+                    <input
+                      ref={roomNameInputRef}
+                      type="text"
+                      value={roomName}
+                      onChange={(e) => {
+                        setRoomName(e.target.value);
+                        if (fieldErrors.roomName && e.target.value.trim()) {
+                          setFieldErrors((f) => ({ ...f, roomName: false }));
+                        }
+                      }}
+                      placeholder="Örn: Ailemiz Şifa Cevşeni"
+                      className={`w-full rounded-xl border bg-[#FAF9F5] pl-3.5 pr-9 py-2.5 text-base focus:outline-none focus:ring-2 ${
+                        fieldErrors.roomName
+                          ? "border-red-500 focus:border-red-600 focus:ring-red-200"
+                          : "border-[#D5CFC2] focus:border-[#113821] focus:ring-[#113821]/15"
+                      }`}
+                    />
+                    {roomName && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoomName("");
+                          roomNameInputRef.current?.focus();
+                        }}
+                        aria-label="Oda adını temizle"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#14261C]/45 hover:text-[#113821] hover:bg-white"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                  {fieldErrors.roomName && (
+                    <p className="mt-1 text-xs font-semibold text-red-600">
+                      Lütfen oda için bir isim yazın.
+                    </p>
+                  )}
                 </div>
+
                 <div>
                   <label className="block text-sm font-semibold text-[#14261C] mb-1.5">
-                    Kurucu Adı (İsteğe Bağlı)
+                    Adınız (Oda Kurucusu) <span className="text-red-600">*</span>
                   </label>
                   <input
+                    ref={creatorNameInputRef}
                     type="text"
                     value={creatorName}
-                    onChange={(e) => setCreatorName(e.target.value)}
-                    placeholder="Adınız"
-                    className="w-full rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 text-base focus:outline-none focus:border-[#113821]"
+                    onChange={(e) => {
+                      setCreatorName(e.target.value);
+                      if (fieldErrors.creatorName && e.target.value.trim()) {
+                        setFieldErrors((f) => ({ ...f, creatorName: false }));
+                      }
+                    }}
+                    placeholder="Örn: Bekircan"
+                    className={`w-full rounded-xl border bg-[#FAF9F5] px-3.5 py-2.5 text-base focus:outline-none focus:ring-2 ${
+                      fieldErrors.creatorName
+                        ? "border-red-500 focus:border-red-600 focus:ring-red-200"
+                        : "border-[#D5CFC2] focus:border-[#113821] focus:ring-[#113821]/15"
+                    }`}
                   />
+                  {fieldErrors.creatorName && (
+                    <p className="mt-1 text-xs font-semibold text-red-600">
+                      Lütfen kurucu olarak kendi adınızı yazın.
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-[#14261C] mb-1.5">
-                  Niyet / Hediye Notu (İsteğe Bağlı)
-                </label>
-                <input
-                  type="text"
-                  value={intention}
-                  onChange={(e) => setIntention(e.target.value)}
-                  placeholder="Örn: Merhum Ahmet Amca ruhuna / Hastamıza şifa niyetiyle"
-                  className="w-full rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 text-base focus:outline-none focus:border-[#113821]"
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-semibold text-[#14261C] mb-1.5">
+                    Niyet / Hediye Notu (İsteğe Bağlı)
+                  </label>
+                  <input
+                    type="text"
+                    value={intention}
+                    onChange={(e) => setIntention(e.target.value)}
+                    placeholder="Örn: Hastamıza şifa / Merhum ruhuna"
+                    className="w-full rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 text-base focus:outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
+                  />
+                </div>
+
+                <div>
+                  <label className="flex items-center gap-1.5 text-sm font-semibold text-[#14261C] mb-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-[#C5A059]" />
+                    Yönetici Şifresi
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={adminPin}
+                      onChange={(e) => setAdminPin(e.target.value)}
+                      placeholder="4 haneli"
+                      className="w-full rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 font-mono text-base focus:outline-none focus:border-[#113821]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAdminPin(generateEvradAdminPin())}
+                      title="Yeni rastgele şifre üret"
+                      aria-label="Yeni rastgele şifre üret"
+                      className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] text-[#113821] hover:border-[#113821] hover:bg-white"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#14261C]/60">
+                    Başka telefondan oda ayarlarını açmak için
+                  </p>
+                </div>
+              </div>
+
+              <div className="max-w-xs">
+                <HatimDatePicker
+                  label="Hedef Bitiş Tarihi (İsteğe Bağlı)"
+                  value={targetEndDate}
+                  onChange={setTargetEndDate}
                 />
               </div>
             </section>
@@ -536,54 +997,197 @@ export function EvradTemplateSelector() {
               {/* Ekstra Kalem Ekleme Paneli */}
               {showAddCatalog && (
                 <div className="rounded-xl border border-[#C5A059]/50 bg-[#FAF9F5] p-4 space-y-3">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-[#14261C]/50 absolute left-3 top-3" />
-                    <input
-                      type="text"
-                      value={catalogSearch}
-                      onChange={(e) => setCatalogSearch(e.target.value)}
-                      placeholder="Sure, salavat, zikir, esma veya Büyük Cevşen bölümü ara..."
-                      className="w-full rounded-xl border border-[#D5CFC2] bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:border-[#113821]"
-                    />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#113821]">
+                      Hazır Katalogdan Seçin veya Özel Zikir Yazın
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomForm((v) => !v)}
+                      className="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#113821] text-white hover:bg-[#1B5E20]"
+                    >
+                      {showCustomForm
+                        ? "Katalog Listesine Dön"
+                        : "+ Kendi Özel Zikir / Bölümünü Yaz"}
+                    </button>
                   </div>
-                  <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
-                    {catalogMatches.sections.map((sec) => (
-                      <button
-                        key={sec.id}
-                        type="button"
-                        onClick={() => addSectionToDraft(sec.id)}
-                        className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-[#E5E0D5] hover:border-[#113821] text-sm"
-                      >
-                        <span className="font-semibold text-[#113821]">
-                          {sec.name}
-                        </span>
-                        <span className="text-xs text-[#1B7A3E] font-semibold">
-                          + Ekle
-                        </span>
-                      </button>
-                    ))}
-                    {catalogMatches.items.map((cat) => (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => addCatalogItemToDraft(cat.id)}
-                        className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-[#E5E0D5] hover:border-[#113821] text-sm"
-                      >
+
+                  {showCustomForm ? (
+                    <div className="rounded-xl bg-white border border-[#E5E0D5] p-3.5 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <div className="font-semibold text-[#14261C]">
-                            {cat.name}
-                          </div>
-                          <div className="text-xs text-[#14261C]/65">
-                            Varsayılan:{" "}
-                            {cat.defaultTargetCount.toLocaleString("tr-TR")} adet
+                          <label className="block text-xs font-semibold text-[#14261C] mb-1">
+                            Zikir / Bölüm Adı
+                          </label>
+                          <input
+                            type="text"
+                            value={customTitle}
+                            onChange={(e) => setCustomTitle(e.target.value)}
+                            placeholder="Örn: Hastalar Risalesi veya İsm-i Celâl"
+                            className="w-full rounded-lg border border-[#D5CFC2] bg-[#FAF9F5] px-3 py-2 text-sm focus:outline-none focus:border-[#113821]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-[#14261C] mb-1">
+                            Paylaşım Şekli
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setCustomKind("pool")}
+                              className={`px-3 py-2 rounded-lg border text-xs font-bold ${
+                                customKind === "pool"
+                                  ? "bg-[#113821] text-white border-[#113821]"
+                                  : "bg-[#FAF9F5] text-[#14261C] border-[#D5CFC2]"
+                              }`}
+                            >
+                              Adetli Havuz
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCustomKind("parts")}
+                              className={`px-3 py-2 rounded-lg border text-xs font-bold ${
+                                customKind === "parts"
+                                  ? "bg-[#113821] text-white border-[#113821]"
+                                  : "bg-[#FAF9F5] text-[#14261C] border-[#D5CFC2]"
+                              }`}
+                            >
+                              Parçalı Bölüm
+                            </button>
                           </div>
                         </div>
-                        <span className="text-xs text-[#1B7A3E] font-semibold shrink-0">
-                          + Ekle
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                      </div>
+
+                      {customKind === "pool" ? (
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-semibold text-[#14261C] mb-1">
+                              Hedef Adet
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={customTarget}
+                              onChange={(e) =>
+                                setCustomTarget(Math.max(1, Number(e.target.value) || 1))
+                              }
+                              className="w-full rounded-lg border border-[#D5CFC2] bg-[#FAF9F5] px-3 py-2 text-sm font-semibold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-[#14261C] mb-1">
+                              Birim
+                            </label>
+                            <input
+                              type="text"
+                              value={customUnit}
+                              onChange={(e) => setCustomUnit(e.target.value)}
+                              placeholder="adet / defa / sayfa"
+                              className="w-full rounded-lg border border-[#D5CFC2] bg-[#FAF9F5] px-3 py-2 text-sm"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-semibold text-[#14261C] mb-1">
+                            Parça İsimleri (Virgülle veya alt alta yazın)
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={customPartsText}
+                            onChange={(e) => setCustomPartsText(e.target.value)}
+                            placeholder="Örn: 1. Bölüm, 2. Bölüm, 3. Bölüm"
+                            className="w-full rounded-lg border border-[#D5CFC2] bg-[#FAF9F5] px-3 py-2 text-sm"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={!customTitle.trim()}
+                          onClick={handleAddCustomDraftItem}
+                          className="px-4 py-2 rounded-lg bg-[#113821] text-white text-xs font-bold disabled:opacity-45"
+                        >
+                          Odaya Ekle
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-[#14261C]/50 absolute left-3 top-3" />
+                        <input
+                          type="text"
+                          value={catalogSearch}
+                          onChange={(e) => setCatalogSearch(e.target.value)}
+                          placeholder="Sure, salavat, zikir, Risale veya Cevşen ara..."
+                          className="w-full rounded-xl border border-[#D5CFC2] bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:border-[#113821]"
+                        />
+                      </div>
+                      <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                        {(!catalogSearch.trim() ||
+                          "risale-i nur külliyat sözler mektubat lemalar şualar".includes(
+                            catalogSearch.trim().toLowerCase()
+                          )) && (
+                          <button
+                            type="button"
+                            onClick={addRisaleToDraft}
+                            className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FAF6EA] border border-[#C5A059]/50 hover:border-[#113821] text-sm"
+                          >
+                            <div>
+                              <div className="font-semibold text-[#113821]">
+                                Risale-i Nur Külliyatı Okuması
+                              </div>
+                              <div className="text-xs text-[#14261C]/65">
+                                Günlük sayfa hedefi veya baskı bağımsız bölüm paylaşımı
+                              </div>
+                            </div>
+                            <span className="text-xs text-[#1B7A3E] font-semibold shrink-0">
+                              + Ekle
+                            </span>
+                          </button>
+                        )}
+                        {catalogMatches.sections.map((sec) => (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            onClick={() => addSectionToDraft(sec.id)}
+                            className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-[#E5E0D5] hover:border-[#113821] text-sm"
+                          >
+                            <span className="font-semibold text-[#113821]">
+                              {sec.name}
+                            </span>
+                            <span className="text-xs text-[#1B7A3E] font-semibold shrink-0">
+                              + Ekle
+                            </span>
+                          </button>
+                        ))}
+                        {catalogMatches.items.map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => addCatalogItemToDraft(cat.id)}
+                            className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-[#E5E0D5] hover:border-[#113821] text-sm"
+                          >
+                            <div>
+                              <div className="font-semibold text-[#14261C]">
+                                {cat.name}
+                              </div>
+                              <div className="text-xs text-[#14261C]/65">
+                                Varsayılan:{" "}
+                                {cat.defaultTargetCount.toLocaleString("tr-TR")}{" "}
+                                adet
+                              </div>
+                            </div>
+                            <span className="text-xs text-[#1B7A3E] font-semibold shrink-0">
+                              + Ekle
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -786,37 +1390,6 @@ export function EvradTemplateSelector() {
                       <div className="flex items-center gap-2 font-bold text-[#113821]">
                         <BookOpen className="w-5 h-5 text-[#C5A059]" />
                         Risale-i Nur Külliyatı Okuma Ayarları
-                      </div>
-
-                      <div>
-                        <div className="text-xs font-semibold text-[#113821]/80 mb-2">
-                          Yayınevi / Sayfa Standardı
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {RISALE_EDITIONS.map((ed) => (
-                            <button
-                              key={ed.id}
-                              type="button"
-                              onClick={() => setRisaleEdition(ed.id)}
-                              className={`px-3 py-2 rounded-xl border text-left text-xs font-semibold ${
-                                risaleEdition === ed.id
-                                  ? "bg-[#113821] text-white border-[#113821]"
-                                  : "bg-white text-[#14261C] border-[#D5CFC2]"
-                              }`}
-                            >
-                              <div>{ed.label}</div>
-                              <div
-                                className={`text-[11px] font-normal ${
-                                  risaleEdition === ed.id
-                                    ? "text-white/80"
-                                    : "text-[#14261C]/65"
-                                }`}
-                              >
-                                {ed.hint}
-                              </div>
-                            </button>
-                          ))}
-                        </div>
                       </div>
 
                       <div>

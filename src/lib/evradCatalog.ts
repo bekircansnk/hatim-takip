@@ -7,7 +7,7 @@ import {
   EvradRoomItemPart,
   ReadyMadeTemplate,
   RisaleBook,
-  RisaleEdition,
+  RisaleReadingStyle,
 } from "@/types/evrad";
 
 export const BUYUK_CEVSEN_SECTIONS: BuyukCevsenSection[] = [
@@ -1424,11 +1424,11 @@ export const READY_MADE_TEMPLATES: ReadyMadeTemplate[] = [
   },
   {
     id: "tpl_risale_gunluk_okuma",
-    name: "Risale-i Nur Günlük Okuma Grubu",
+    name: "Risale-i Nur Okuma & Külliyat Grubu",
     badge: "İstikrar Halkası",
     audience: "nur_talebeleri",
     description:
-      "14 kitaplık Risale-i Nur Külliyatı veya seçili bir risale (Sözler, Lem’alar, Hastalar Risalesi vb.) için RNK/Envar uyumlu günlük 5–30 sayfa takip halkası.",
+      "14 kitaplık Risale-i Nur Külliyatı veya seçili eserler için baskı farkı gözetmeden günlük sayfa hedefi ya da bölüm paylaşımı.",
     occasionTags: ["dershane", "gunluk", "ramazan"],
     items: [
       {
@@ -1442,13 +1442,76 @@ export const READY_MADE_TEMPLATES: ReadyMadeTemplate[] = [
 ];
 
 export const RISALE_KULLIYAT_BOOKS: RisaleBook[] = [
-  { id: "rn_sozler", name: "Sözler", shortName: "Sözler" },
-  { id: "rn_mektubat", name: "Mektubat", shortName: "Mektubat" },
-  { id: "rn_lemalar", name: "Lem'alar", shortName: "Lem'alar" },
-  { id: "rn_sualar", name: "Şualar", shortName: "Şualar" },
-  { id: "rn_mesnevi", name: "Mesnevî-i Nûriye", shortName: "Mesnevî" },
-  { id: "rn_isaratul_icaz", name: "İşârâtü'l-İ'câz", shortName: "İşârât" },
-  { id: "rn_asayi_musa", name: "Asâ-yı Mûsâ", shortName: "Asâ-yı Mûsâ" },
+  {
+    id: "rn_sozler",
+    name: "Sözler",
+    shortName: "Sözler",
+    chapters: [
+      { id: "rn_sozler_1", label: "Sözler (1–10. Söz)", estimatedMinutes: 25 },
+      { id: "rn_sozler_2", label: "Sözler (11–20. Söz)", estimatedMinutes: 30 },
+      { id: "rn_sozler_3", label: "Sözler (21–25. Söz)", estimatedMinutes: 35 },
+      { id: "rn_sozler_4", label: "Sözler (26–33. Söz + Lâhika)", estimatedMinutes: 40 },
+    ],
+  },
+  {
+    id: "rn_mektubat",
+    name: "Mektubat",
+    shortName: "Mektubat",
+    chapters: [
+      { id: "rn_mektubat_1", label: "Mektubat (1–15. Mektup)", estimatedMinutes: 25 },
+      { id: "rn_mektubat_2", label: "Mektubat (16–22. Mektup • Uhuvvet)", estimatedMinutes: 30 },
+      { id: "rn_mektubat_3", label: "Mektubat (23–28. Mektup)", estimatedMinutes: 25 },
+      { id: "rn_mektubat_4", label: "Mektubat (29–33. Mektup + İşârât)", estimatedMinutes: 30 },
+    ],
+  },
+  {
+    id: "rn_lemalar",
+    name: "Lem'alar",
+    shortName: "Lem'alar",
+    chapters: [
+      { id: "rn_lemalar_1", label: "Lem'alar (1–15. Lem'a)", estimatedMinutes: 25 },
+      { id: "rn_lemalar_2", label: "Lem'alar (16–24. Lem'a • İhlâs & İktisat)", estimatedMinutes: 30 },
+      { id: "rn_lemalar_3", label: "Lem'alar (25. Lem'a • Hastalar Risalesi)", estimatedMinutes: 20 },
+      { id: "rn_lemalar_4", label: "Lem'alar (26–33. Lem'a)", estimatedMinutes: 30 },
+    ],
+  },
+  {
+    id: "rn_sualar",
+    name: "Şualar",
+    shortName: "Şualar",
+    chapters: [
+      { id: "rn_sualar_1", label: "Şualar (1–6. Şua)", estimatedMinutes: 25 },
+      { id: "rn_sualar_2", label: "Şualar (7. Şua • Âyetü'l-Kübra)", estimatedMinutes: 30 },
+      { id: "rn_sualar_3", label: "Şualar (8–15. Şua • Meyve & Müdâfaalar)", estimatedMinutes: 40 },
+    ],
+  },
+  {
+    id: "rn_mesnevi",
+    name: "Mesnevî-i Nûriye",
+    shortName: "Mesnevî",
+    chapters: [
+      { id: "rn_mesnevi_1", label: "Mesnevî-i Nûriye (İlk Yarı)", estimatedMinutes: 30 },
+      { id: "rn_mesnevi_2", label: "Mesnevî-i Nûriye (İkinci Yarı)", estimatedMinutes: 30 },
+    ],
+  },
+  {
+    id: "rn_isaratul_icaz",
+    name: "İşârâtü'l-İ'câz",
+    shortName: "İşârât",
+    chapters: [
+      { id: "rn_isarat_1", label: "İşârâtü'l-İ'câz (Fâtiha & Bakara Başı)", estimatedMinutes: 30 },
+      { id: "rn_isarat_2", label: "İşârâtü'l-İ'câz (Devamı)", estimatedMinutes: 30 },
+    ],
+  },
+  {
+    id: "rn_asayi_musa",
+    name: "Asâ-yı Mûsâ",
+    shortName: "Asâ-yı Mûsâ",
+    chapters: [
+      { id: "rn_asayi_1", label: "Asâ-yı Mûsâ (1. Kısım • Meyve Risalesi)", estimatedMinutes: 25 },
+      { id: "rn_asayi_2", label: "Asâ-yı Mûsâ (2. Kısım • Hüccetüllâhi'l-Bâliğa)", estimatedMinutes: 30 },
+    ],
+  },
   {
     id: "rn_barla_lahikasi",
     name: "Barla Lâhikası",
@@ -1484,21 +1547,47 @@ export const RISALE_KULLIYAT_BOOKS: RisaleBook[] = [
 
 export const RISALE_DAILY_PAGE_OPTIONS = [5, 10, 15, 20, 30] as const;
 
-export const RISALE_EDITIONS: {
-  id: RisaleEdition;
+export const RISALE_READING_STYLES: {
+  id: RisaleReadingStyle;
   label: string;
   hint: string;
 }[] = [
-  { id: "RNK", label: "RNK Neşriyat", hint: "Standart RNK sayfa numaraları" },
   {
-    id: "ENVAR",
-    label: "Envar Neşriyat",
-    hint: "Klasik Envar sayfa düzeni",
+    id: "daily_pages",
+    label: "Günlük Sayfa Hedefi",
+    hint: "Herkes kendi baskısından günde belirlenen sayfa kadar okur",
   },
   {
-    id: "SERBEST",
-    label: "Serbest Sayfa",
-    hint: "Farklı baskılarda ortak günlük sayfa hedefi",
+    id: "section_split",
+    label: "Bölüm / Risale Paylaşımı",
+    hint: "Seçili eserler baskıdan bağımsız ortak bölümlere ayrılır",
+  },
+];
+
+export const RISALE_BOOK_PRESETS: {
+  id: string;
+  label: string;
+  bookIds: string[];
+}[] = [
+  {
+    id: "all",
+    label: "Tüm Külliyat (14)",
+    bookIds: RISALE_KULLIYAT_BOOKS.map((b) => b.id),
+  },
+  {
+    id: "four_major",
+    label: "4 Ana Eser",
+    bookIds: ["rn_sozler", "rn_mektubat", "rn_lemalar", "rn_sualar"],
+  },
+  {
+    id: "sozler_only",
+    label: "Sadece Sözler",
+    bookIds: ["rn_sozler"],
+  },
+  {
+    id: "sifa_uhuvvet",
+    label: "Lem'alar & Şualar",
+    bookIds: ["rn_lemalar", "rn_sualar"],
   },
 ];
 
@@ -1641,7 +1730,7 @@ export function buildEvradRoomItemFromCatalog(
 
 export function buildEvradRoomItemFromRisale(
   selectedBookIds: string[],
-  edition: RisaleEdition,
+  readingStyle: RisaleReadingStyle,
   dailyPages: number
 ): EvradRoomItem {
   const chosenBooks =
@@ -1649,25 +1738,87 @@ export function buildEvradRoomItemFromRisale(
       ? RISALE_KULLIYAT_BOOKS.filter((b) => selectedBookIds.includes(b.id))
       : RISALE_KULLIYAT_BOOKS;
 
+  const safeDailyPages = Math.max(1, Math.round(dailyPages || 10));
+
+  if (readingStyle === "section_split") {
+    const parts: EvradRoomItemPart[] = chosenBooks.flatMap((book) =>
+      book.chapters && book.chapters.length > 0
+        ? book.chapters.map((ch) => ({
+            id: ch.id,
+            label: ch.label,
+            estimatedMinutes: ch.estimatedMinutes ?? 25,
+          }))
+        : [
+            {
+              id: book.id,
+              label: `${book.name} (Tam Kitap)`,
+              estimatedMinutes: 35,
+            },
+          ]
+    );
+
+    return {
+      id: "risale_kulliyat_okuma",
+      refType: "risale_kulliyat",
+      refId: "kulliyat_14_kitap",
+      title: `Risale-i Nur Bölüm Paylaşımı (${chosenBooks.length} Kitap • ${parts.length} Bölüm)`,
+      shortTitle: "Risale-i Nur",
+      description:
+        "Bölüm adları tüm yayınevlerinde aynıdır; herkes elindeki baskıdan kendi aldığı risaleyi okuyabilir.",
+      usulNote:
+        "Yayınevi baskısı fark etmeksizin Söz, Mektup, Lem'a ve Şua başlıkları ortaktır.",
+      kind: "parts",
+      parts,
+    };
+  }
+
   const parts: EvradRoomItemPart[] = chosenBooks.map((book) => ({
     id: book.id,
-    label: `${book.name} (Günde ${dailyPages} Sayfa • ${edition})`,
-    estimatedMinutes: Math.max(8, Math.round(dailyPages * 1.5)),
+    label: `${book.name} (Günde ${safeDailyPages} Sayfa)`,
+    estimatedMinutes: Math.max(8, Math.round(safeDailyPages * 1.5)),
   }));
 
   return {
     id: "risale_kulliyat_okuma",
     refType: "risale_kulliyat",
     refId: "kulliyat_14_kitap",
-    title: `Risale-i Nur Okuma Halkası (${edition} • Günlük ${dailyPages} Sayfa)`,
+    title: `Risale-i Nur Günlük Okuma (Günde ${safeDailyPages} Sayfa)`,
     shortTitle: "Risale-i Nur",
     description:
-      "Seçili Külliyat kitaplarında yayınevi standardına göre günlük okuma sorumluluğu.",
-    editionVarianceNote:
-      "RNK, Envar ve Yeni Asya baskılarında sayfa numaraları değişebildiği için yayınevi bilgisi başlıkta sabitlenir.",
+      "Her katılımcı kendi elindeki baskıdan seçtiği eser için günde belirlenen sayfa hedefini takip eder.",
+    usulNote:
+      "Farklı yayınevlerinde sayfa numaraları değiştiği için yayınevi kısıtı yoktur; herkes kendi baskısından günde belirlenen sayfayı okur.",
     kind: "parts",
     parts,
   };
+}
+
+export function buildWhatsAppInviteMessage(room: EvradRoomConfig): string {
+  const lines: string[] = [];
+  lines.push(`📿 *${room.roomName}*`);
+  if (room.intention) {
+    lines.push(`🤲 Niyet: ${room.intention}`);
+  }
+  if (room.creatorName) {
+    lines.push(`👤 Oda Sorumlusu: ${room.creatorName}`);
+  }
+  lines.push("");
+  lines.push("📋 *Odadaki Okumalar:*");
+  for (const item of room.items) {
+    if (item.kind === "parts" && item.parts) {
+      lines.push(`• ${item.title} (${item.parts.length} parça)`);
+    } else if (item.kind === "pool") {
+      lines.push(
+        `• ${item.title} (${(item.targetCount ?? 0).toLocaleString("tr-TR")} ${item.unitLabel || "adet"})`
+      );
+    }
+  }
+  lines.push("");
+  lines.push(`🔑 Oda Kodu: #${room.roomId}`);
+  lines.push(
+    `🔗 Katılım linki: https://hatim.pikselai.com/evrad/${room.roomId}`
+  );
+  return lines.join("\n");
 }
 
 export function buildWhatsAppRemainingSummary(

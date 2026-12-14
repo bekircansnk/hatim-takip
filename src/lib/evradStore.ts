@@ -2,6 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
   increment,
   onSnapshot,
   setDoc,
@@ -19,6 +21,83 @@ const EVRAD_IDB_STORE = "kv";
 const EVRAD_DEVICE_KEY = "hatim_evrad_device_id_v1";
 const EVRAD_NAME_KEY = "hatim_evrad_user_name_v1";
 const EVRAD_ROOMS_INDEX_KEY = "hatim_evrad_my_rooms_v1";
+const EVRAD_WRITE_TIMEOUT_MS = 12000;
+
+function evradRoomDocId(roomId: string): string {
+  return `evrad_${normalizeEvradRoomId(roomId)}`;
+}
+
+function getEvradRoomDocRef(
+  db: NonNullable<ReturnType<typeof getFirebaseDb>>,
+  roomId: string
+) {
+  return doc(db, "hatim_rooms", evradRoomDocId(roomId));
+}
+
+function getEvradClaimsColRef(
+  db: NonNullable<ReturnType<typeof getFirebaseDb>>,
+  roomId: string
+) {
+  return collection(db, "hatim_rooms", evradRoomDocId(roomId), "zikir");
+}
+
+function getEvradClaimDocRef(
+  db: NonNullable<ReturnType<typeof getFirebaseDb>>,
+  roomId: string,
+  claimId: string
+) {
+  return doc(db, "hatim_rooms", evradRoomDocId(roomId), "zikir", claimId);
+}
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  timeoutMsg: string
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(timeoutMsg));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+export function formatEvradErrorMessage(err: unknown): string {
+  if (!err) return "Bilinmeyen bir hata oluştu. Lütfen tekrar deneyin.";
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code?: unknown }).code || "")
+      : "";
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof err === "string"
+        ? err
+        : "";
+
+  if (code === "permission-denied" || message.includes("permission-denied")) {
+    return "Bulut veritabanı yazma izni reddedildi (permission-denied). Lütfen sayfayı yenileyip tekrar deneyin.";
+  }
+  if (code === "unavailable" || message.includes("offline")) {
+    return "İnternet bağlantısı veya bulut sunucusu şu an erişilemiyor. Bağlantınızı kontrol edip tekrar deneyin.";
+  }
+  if (message.includes("ZAMAN_ASIMI")) {
+    return "Sunucu 12 saniye içinde yanıt vermedi. İnternet bağlantınızı kontrol edip tekrar deneyin.";
+  }
+  if (code) {
+    return `Oda işlemi tamamlanamadı (${code}). Tekrar deneyin.`;
+  }
+  return "Oda oluşturulurken bir sorun oluştu. Tekrar deneyin.";
+}
 
 function openEvradIdb(): Promise<IDBDatabase | null> {
   if (typeof window === "undefined" || !("indexedDB" in window)) {
@@ -48,6 +127,21 @@ async function idbSet(key: string, value: unknown): Promise<void> {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(EVRAD_IDB_STORE, "readwrite");
       tx.objectStore(EVRAD_IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore
+  }
+}
+
+async function idbDelete(key: string): Promise<void> {
+  const db = await openEvradIdb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(EVRAD_IDB_STORE, "readwrite");
+      tx.objectStore(EVRAD_IDB_STORE).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -97,6 +191,30 @@ export function normalizeEvradRoomId(raw: string): string {
 export function generateEvradRoomCode(): string {
   const num = Math.floor(1000 + Math.random() * 9000);
   return String(num);
+}
+
+export function generateEvradAdminPin(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+export async function generateUniqueEvradRoomCode(): Promise<string> {
+  const db = getFirebaseDb();
+  if (!db) return generateEvradRoomCode();
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = generateEvradRoomCode();
+    try {
+      const snap = await withTimeout(
+        getDoc(getEvradRoomDocRef(db, candidate)),
+        2500,
+        "CHECK_TIMEOUT"
+      );
+      if (!snap.exists()) return candidate;
+    } catch {
+      return candidate;
+    }
+  }
+  return generateEvradRoomCode();
 }
 
 export function getOrCreateEvradDeviceId(): string {
@@ -197,14 +315,32 @@ function saveLocalRoom(room: EvradRoomConfig): void {
     // ignore
   }
   void idbSet(roomKey(safe), room);
+  const myDeviceId = getOrCreateEvradDeviceId();
   rememberEvradRoom({
     roomId: safe,
     roomName: room.roomName,
     templateId: room.templateId,
     intention: room.intention,
+    creatorName: room.creatorName,
+    isOwner: room.creatorDeviceId === myDeviceId,
+    itemCount: room.items.length,
     updatedAt: room.updatedAt,
   });
   roomListeners.get(safe)?.forEach((cb) => cb(room));
+}
+
+function clearLocalRoom(roomId: string): void {
+  const safe = normalizeEvradRoomId(roomId);
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(roomKey(safe));
+    window.localStorage.removeItem(claimsKey(safe));
+  } catch {
+    // ignore
+  }
+  void idbDelete(roomKey(safe));
+  void idbDelete(claimsKey(safe));
+  removeEvradRoomFromMyList(safe);
 }
 
 function loadLocalClaims(roomId: string): EvradClaim[] {
@@ -249,7 +385,7 @@ export function rememberEvradRoom(summary: EvradRoomSummary): void {
     const existing = listMyEvradRooms().filter(
       (r) => r.roomId !== summary.roomId
     );
-    const next = [summary, ...existing].slice(0, 30);
+    const next = [summary, ...existing].slice(0, 50);
     window.localStorage.setItem(EVRAD_ROOMS_INDEX_KEY, JSON.stringify(next));
     void idbSet(EVRAD_ROOMS_INDEX_KEY, next);
   } catch {
@@ -257,39 +393,96 @@ export function rememberEvradRoom(summary: EvradRoomSummary): void {
   }
 }
 
-function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
-  const copy: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) copy[k] = v;
+export function removeEvradRoomFromMyList(roomId: string): void {
+  if (typeof window === "undefined") return;
+  const safe = normalizeEvradRoomId(roomId);
+  try {
+    const next = listMyEvradRooms().filter((r) => r.roomId !== safe);
+    window.localStorage.setItem(EVRAD_ROOMS_INDEX_KEY, JSON.stringify(next));
+    void idbSet(EVRAD_ROOMS_INDEX_KEY, next);
+  } catch {
+    // ignore
   }
-  return copy as T;
+}
+
+function stripUndefinedDeep<T>(val: T): T {
+  if (Array.isArray(val)) {
+    return val.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (val !== null && typeof val === "object") {
+    const copy: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v !== undefined) {
+        copy[k] = stripUndefinedDeep(v);
+      }
+    }
+    return copy as T;
+  }
+  return val;
 }
 
 export async function createEvradRoom(
   config: EvradRoomConfig
 ): Promise<EvradRoomConfig> {
   const safeId = normalizeEvradRoomId(config.roomId);
-  const clean: EvradRoomConfig = {
+  const clean = stripUndefinedDeep<EvradRoomConfig>({
     ...config,
     roomId: safeId,
     updatedAt: new Date().toISOString(),
-  };
+  });
+
+  const db = getFirebaseDb();
+  if (db) {
+    await withTimeout(
+      setDoc(getEvradRoomDocRef(db, safeId), clean, { merge: true }),
+      EVRAD_WRITE_TIMEOUT_MS,
+      "ZAMAN_ASIMI"
+    );
+  }
+
+  saveLocalRoom(clean);
+  return clean;
+}
+
+export async function updateEvradRoomConfig(
+  room: EvradRoomConfig
+): Promise<EvradRoomConfig> {
+  const safeId = normalizeEvradRoomId(room.roomId);
+  const clean = stripUndefinedDeep<EvradRoomConfig>({
+    ...room,
+    roomId: safeId,
+    updatedAt: new Date().toISOString(),
+  });
 
   saveLocalRoom(clean);
 
   const db = getFirebaseDb();
   if (db) {
-    await setDoc(
-      doc(db, "hatim_evrad_rooms", safeId),
-      stripUndefined({
-        ...clean,
-        items: clean.items.map((item) => stripUndefined({ ...item })),
-      }),
-      { merge: true }
+    await withTimeout(
+      setDoc(getEvradRoomDocRef(db, safeId), clean, { merge: true }),
+      EVRAD_WRITE_TIMEOUT_MS,
+      "ZAMAN_ASIMI"
     );
   }
 
   return clean;
+}
+
+export async function deleteEvradRoomCompletely(
+  roomId: string
+): Promise<void> {
+  const safeId = normalizeEvradRoomId(roomId);
+  const db = getFirebaseDb();
+  if (db) {
+    const colSnap = await getDocs(getEvradClaimsColRef(db, safeId));
+    if (!colSnap.empty) {
+      const batch = writeBatch(db);
+      colSnap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    await deleteDoc(getEvradRoomDocRef(db, safeId));
+  }
+  clearLocalRoom(safeId);
 }
 
 export function subscribeEvradRoom(
@@ -300,16 +493,27 @@ export function subscribeEvradRoom(
   const db = getFirebaseDb();
 
   if (db) {
-    const ref = doc(db, "hatim_evrad_rooms", safe);
-    return onSnapshot(ref, (snap) => {
-      if (snap.exists()) {
-        const data = snap.data() as EvradRoomConfig;
-        saveLocalRoom(data);
-        onUpdate(data);
-      } else {
+    const ref = getEvradRoomDocRef(db, safe);
+    const cached = loadLocalRoom(safe);
+    if (cached) {
+      onUpdate(cached);
+    }
+    return onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as EvradRoomConfig;
+          saveLocalRoom(data);
+          onUpdate(data);
+        } else {
+          onUpdate(loadLocalRoom(safe));
+        }
+      },
+      (err) => {
+        console.error("[EvradStore] Oda dinleme hatası:", err);
         onUpdate(loadLocalRoom(safe));
       }
-    });
+    );
   }
 
   let set = roomListeners.get(safe);
@@ -343,12 +547,23 @@ export function subscribeEvradClaims(
   const db = getFirebaseDb();
 
   if (db) {
-    const colRef = collection(db, "hatim_evrad_rooms", safe, "claims");
-    return onSnapshot(colRef, (snap) => {
-      const rows = snap.docs.map((d) => d.data() as EvradClaim);
-      saveLocalClaims(safe, rows);
-      onUpdate(rows);
-    });
+    const colRef = getEvradClaimsColRef(db, safe);
+    const cached = loadLocalClaims(safe);
+    if (cached.length > 0) {
+      onUpdate(cached);
+    }
+    return onSnapshot(
+      colRef,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as EvradClaim);
+        saveLocalClaims(safe, rows);
+        onUpdate(rows);
+      },
+      (err) => {
+        console.error("[EvradStore] Pay dinleme hatası:", err);
+        onUpdate(loadLocalClaims(safe));
+      }
+    );
   }
 
   let set = claimsListeners.get(safe);
@@ -396,7 +611,7 @@ export async function submitEvradClaimsBatch(
     const id = entry.partId
       ? `part_${entry.itemId}__${entry.partId}`
       : `pool_${entry.itemId}__${uniqueSuffix}`;
-    return {
+    return stripUndefinedDeep<EvradClaim>({
       id,
       itemId: entry.itemId,
       ...(entry.partId ? { partId: entry.partId } : {}),
@@ -408,19 +623,20 @@ export async function submitEvradClaimsBatch(
       ownerDeviceId,
       createdAt: now,
       updatedAt: now,
-    };
+    });
   });
 
   const db = getFirebaseDb();
   if (db) {
     const batch = writeBatch(db);
     claimsToWrite.forEach((claim) => {
-      batch.set(
-        doc(db, "hatim_evrad_rooms", safe, "claims", claim.id),
-        stripUndefined({ ...claim })
-      );
+      batch.set(getEvradClaimDocRef(db, safe, claim.id), claim);
     });
-    await batch.commit();
+    await withTimeout(
+      batch.commit(),
+      EVRAD_WRITE_TIMEOUT_MS,
+      "ZAMAN_ASIMI"
+    );
     return;
   }
 
@@ -433,9 +649,10 @@ export async function submitEvradClaimsBatch(
 export async function toggleEvradPartCompleted(
   roomId: string,
   claim: EvradClaim,
-  myDeviceId: string
+  myDeviceId: string,
+  bypassLock = false
 ): Promise<void> {
-  if (!isEvradClaimOwnedByDevice(claim, myDeviceId)) return;
+  if (!bypassLock && !isEvradClaimOwnedByDevice(claim, myDeviceId)) return;
   const safe = normalizeEvradRoomId(roomId);
   const nextCompleted = !claim.isCompleted;
   const now = new Date().toISOString();
@@ -449,7 +666,7 @@ export async function toggleEvradPartCompleted(
   const db = getFirebaseDb();
   if (db) {
     await setDoc(
-      doc(db, "hatim_evrad_rooms", safe, "claims", claim.id),
+      getEvradClaimDocRef(db, safe, claim.id),
       {
         isCompleted: updated.isCompleted,
         readCount: updated.readCount,
@@ -470,9 +687,10 @@ export async function incrementEvradClaimReadCount(
   roomId: string,
   claim: EvradClaim,
   delta: number,
-  myDeviceId: string
+  myDeviceId: string,
+  bypassLock = false
 ): Promise<void> {
-  if (!isEvradClaimOwnedByDevice(claim, myDeviceId)) return;
+  if (!bypassLock && !isEvradClaimOwnedByDevice(claim, myDeviceId)) return;
   const clampedNext = Math.max(0, Math.min(claim.count, claim.readCount + delta));
   const actualDelta = clampedNext - claim.readCount;
   if (actualDelta === 0) return;
@@ -484,7 +702,7 @@ export async function incrementEvradClaimReadCount(
   const db = getFirebaseDb();
   if (db) {
     await setDoc(
-      doc(db, "hatim_evrad_rooms", safe, "claims", claim.id),
+      getEvradClaimDocRef(db, safe, claim.id),
       {
         readCount: increment(actualDelta),
         isCompleted: nextCompleted,
@@ -508,16 +726,57 @@ export async function incrementEvradClaimReadCount(
   saveLocalClaims(safe, next);
 }
 
+export async function updateEvradClaimReadExact(
+  roomId: string,
+  claim: EvradClaim,
+  nextReadCount: number,
+  myDeviceId: string,
+  bypassLock = false
+): Promise<void> {
+  if (!bypassLock && !isEvradClaimOwnedByDevice(claim, myDeviceId)) return;
+  const clamped = Math.max(0, Math.min(claim.count, Math.round(nextReadCount)));
+  const safe = normalizeEvradRoomId(roomId);
+  const now = new Date().toISOString();
+  const nextCompleted = clamped >= claim.count;
+
+  const db = getFirebaseDb();
+  if (db) {
+    await setDoc(
+      getEvradClaimDocRef(db, safe, claim.id),
+      {
+        readCount: clamped,
+        isCompleted: nextCompleted,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+    return;
+  }
+
+  const next = loadLocalClaims(safe).map((c) =>
+    c.id === claim.id
+      ? {
+          ...c,
+          readCount: clamped,
+          isCompleted: nextCompleted,
+          updatedAt: now,
+        }
+      : c
+  );
+  saveLocalClaims(safe, next);
+}
+
 export async function deleteEvradClaim(
   roomId: string,
   claim: EvradClaim,
-  myDeviceId: string
+  myDeviceId: string,
+  bypassLock = false
 ): Promise<void> {
-  if (!isEvradClaimOwnedByDevice(claim, myDeviceId)) return;
+  if (!bypassLock && !isEvradClaimOwnedByDevice(claim, myDeviceId)) return;
   const safe = normalizeEvradRoomId(roomId);
   const db = getFirebaseDb();
   if (db) {
-    await deleteDoc(doc(db, "hatim_evrad_rooms", safe, "claims", claim.id));
+    await deleteDoc(getEvradClaimDocRef(db, safe, claim.id));
     return;
   }
 
