@@ -8,36 +8,69 @@
   ],
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/",
       "has": [
         {
           "type": "host",
           "value": "hatim-takip-khaki.vercel.app"
         }
       ],
-      "destination": "https://hatim.pikselai.com/:path*",
+      "destination": "https://hatim.pikselai.com/",
       "statusCode": 308
     },
     {
-      "source": "/:path*",
+      "source": "/:path+",
+      "has": [
+        {
+          "type": "host",
+          "value": "hatim-takip-khaki.vercel.app"
+        }
+      ],
+      "destination": "https://hatim.pikselai.com/:path+",
+      "statusCode": 308
+    },
+    {
+      "source": "/",
       "has": [
         {
           "type": "host",
           "value": "hatim-takip-.*\\.vercel\\.app"
         }
       ],
-      "destination": "https://hatim.pikselai.com/:path*",
+      "destination": "https://hatim.pikselai.com/",
       "statusCode": 308
     },
     {
-      "source": "/:path*",
+      "source": "/:path+",
+      "has": [
+        {
+          "type": "host",
+          "value": "hatim-takip-.*\\.vercel\\.app"
+        }
+      ],
+      "destination": "https://hatim.pikselai.com/:path+",
+      "statusCode": 308
+    },
+    {
+      "source": "/",
       "has": [
         {
           "type": "host",
           "value": "hatim-takip.vercel.app"
         }
       ],
-      "destination": "https://hatim.pikselai.com/:path*",
+      "destination": "https://hatim.pikselai.com/",
+      "statusCode": 308
+    },
+    {
+      "source": "/:path+",
+      "has": [
+        {
+          "type": "host",
+          "value": "hatim-takip.vercel.app"
+        }
+      ],
+      "destination": "https://hatim.pikselai.com/:path+",
       "statusCode": 308
     }
   ],
