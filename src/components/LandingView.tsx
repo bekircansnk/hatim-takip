@@ -1029,26 +1029,22 @@ export function LandingView({
               />
             )}
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[#113821]/80">
-                  Bitiş Hedef Tarihi (İsteğe Bağlı)
-                </span>
-                {targetEndDate && (
-                  <button
-                    type="button"
-                    onClick={() => setTargetEndDate("")}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#14261C]/65 hover:bg-[#113821]/10 hover:text-[#113821]"
-                  >
-                    <X className="h-3 w-3" />
-                    Temizle
-                  </button>
-                )}
-              </div>
+            <div className="relative">
               <HatimDatePicker
+                label="Bitiş Hedef Tarihi (İsteğe Bağlı)"
                 value={targetEndDate}
                 onChange={setTargetEndDate}
               />
+              {targetEndDate && (
+                <button
+                  type="button"
+                  onClick={() => setTargetEndDate("")}
+                  className="mt-1 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#14261C]/65 hover:bg-[#113821]/10 hover:text-[#113821]"
+                >
+                  <X className="h-3 w-3" />
+                  Bitiş Tarihini Temizle
+                </button>
+              )}
             </div>
 
             <div>

@@ -316,14 +316,15 @@ export function FlexibleHatimView({
             allClaimed &&
             occupiedSlots.length > 0 &&
             occupiedSlots.every((s) => s.claim?.isRead);
+          const isPartiallyClaimed = occupiedSlots.length > 0 && !allClaimed;
           const isExpanded = expandedJuz === juz;
           const uniqueOwners = Array.from(
             new Set(occupiedSlots.map((s) => s.claim!.ownerName))
           );
 
           const slotGridCols =
-            slots.length <= 2
-              ? "grid-cols-2"
+            slots.length === 1
+              ? "grid-cols-1"
               : slots.length <= 4
               ? "grid-cols-2"
               : slots.length <= 5
@@ -333,16 +334,18 @@ export function FlexibleHatimView({
           return (
             <div
               key={juz}
-              className={`rounded-2xl border p-4 transition ${
+              className={`rounded-2xl p-4 transition ${
                 allRead
-                  ? "border-[#1B7A3E] bg-[#EAF7EE]"
+                  ? "border-2 border-[#1B7A3E] bg-[#EAF7EE] shadow-xs"
                   : allClaimed
-                  ? "border-[#C5A059]/60 bg-white"
-                  : "border-[#113821]/15 bg-white"
+                  ? "border-2 border-amber-500/80 bg-amber-50 shadow-xs"
+                  : isPartiallyClaimed
+                  ? "border-2 border-sky-400/80 bg-sky-50/90 shadow-xs"
+                  : "border border-[#113821]/15 bg-white"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xl font-extrabold text-[#113821]">
                       {juz}. Cüz
@@ -350,12 +353,42 @@ export function FlexibleHatimView({
                     <span className="rounded-full bg-[#113821]/10 px-2 py-0.5 text-[10px] font-bold text-[#113821]">
                       {occupiedSlots.length}/{slots.length} Parça
                     </span>
+                    {allRead ? (
+                      <span className="rounded-full bg-[#1B7A3E] px-2 py-0.5 text-[10px] font-bold text-white">
+                        Tamamlandı
+                      </span>
+                    ) : allClaimed ? (
+                      <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                        Okunuyor
+                      </span>
+                    ) : isPartiallyClaimed ? (
+                      <span className="rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        Kısmi Alındı
+                      </span>
+                    ) : null}
                   </div>
-                  <div className="mt-1 text-xs text-[#14261C]/70">
-                    {uniqueOwners.length > 0
-                      ? uniqueOwners.join(", ")
-                      : "Tamamı boş (1–20. Sayfa)"}
-                  </div>
+                  {uniqueOwners.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {uniqueOwners.map((owner) => (
+                        <span
+                          key={owner}
+                          className={`inline-flex items-center rounded-xl px-3 py-1 text-base font-extrabold tracking-tight sm:text-lg ${
+                            allRead
+                              ? "bg-[#1B7A3E]/15 text-[#113821]"
+                              : allClaimed
+                              ? "bg-amber-200/80 text-amber-950"
+                              : "bg-sky-200/80 text-sky-950"
+                          }`}
+                        >
+                          {owner}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-xs text-[#14261C]/70">
+                      Tamamı boş (1–20. Sayfa)
+                    </div>
+                  )}
                 </div>
 
                 {allRead && (
@@ -380,12 +413,12 @@ export function FlexibleHatimView({
                             summaryLabel: `${juz}. Cüz • ${slot.label}`,
                           })
                         }
-                        className="min-h-[54px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border border-dashed border-[#113821]/25 bg-[#FAF9F5] text-[#113821] hover:border-[#113821] hover:bg-[#EAF7EE]/60"
+                        className="min-h-[64px] px-2.5 py-2.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border border-dashed border-[#113821]/25 bg-[#FAF9F5] text-[#113821] hover:border-[#113821] hover:bg-[#EAF7EE]/60"
                       >
                         <span className="font-mono text-xs font-extrabold">
                           {slot.shortLabel}
                         </span>
-                        <span className="text-[10px] font-medium text-[#14261C]/60">
+                        <span className="text-[11px] font-semibold text-[#14261C]/60">
                           Boş
                         </span>
                       </button>
@@ -412,21 +445,21 @@ export function FlexibleHatimView({
                               ? "Okunmadı olarak işaretle"
                               : "Okundu olarak işaretle"
                           }
-                          className={`w-full min-h-[54px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border ${
+                          className={`w-full min-h-[64px] px-2.5 py-2.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border ${
                             found.isRead
                               ? "border-[#1B7A3E] bg-[#1B7A3E] text-white"
-                              : "border-[#C5A059] bg-[#C5A059]/20 text-[#113821] hover:bg-[#C5A059]/30"
+                              : "border-amber-500 bg-amber-100/90 text-amber-950 hover:bg-amber-200/80"
                           }`}
                         >
                           <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold">
                             {slot.shortLabel}
                             {found.isRead ? (
-                              <Check className="h-3 w-3 shrink-0 text-white" />
+                              <Check className="h-3.5 w-3.5 shrink-0 text-white" />
                             ) : (
-                              <span className="h-2 w-2 shrink-0 rounded-full bg-[#D4AF37]" />
+                              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-600" />
                             )}
                           </span>
-                          <span className="truncate max-w-full text-[10px] font-semibold">
+                          <span className="truncate max-w-full text-sm sm:text-base font-extrabold leading-tight">
                             {found.ownerName}
                           </span>
                         </button>
@@ -444,7 +477,7 @@ export function FlexibleHatimView({
                           className={`absolute right-1 top-1 rounded-md p-0.5 transition ${
                             found.isRead
                               ? "text-white/75 hover:bg-white/20 hover:text-white"
-                              : "text-[#113821]/50 hover:bg-red-100 hover:text-red-700"
+                              : "text-amber-900/60 hover:bg-red-100 hover:text-red-700"
                           }`}
                         >
                           <X className="h-3 w-3" />
@@ -459,17 +492,17 @@ export function FlexibleHatimView({
                       type="button"
                       disabled
                       title={`${slot.label} • ${found.ownerName}`}
-                      className={`min-h-[54px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border cursor-not-allowed ${
+                      className={`min-h-[64px] px-2.5 py-2.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border cursor-not-allowed ${
                         found.isRead
-                          ? "border-[#1B7A3E]/30 bg-[#1B7A3E]/10 text-[#1B7A3E]"
-                          : "border-[#113821]/10 bg-[#113821]/5 text-[#113821]/70"
+                          ? "border-[#1B7A3E]/50 bg-[#1B7A3E]/15 text-[#113821]"
+                          : "border-amber-400/70 bg-amber-100/60 text-amber-950"
                       }`}
                     >
                       <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold">
                         {slot.shortLabel}
                         <Lock className="h-3 w-3 shrink-0" />
                       </span>
-                      <span className="truncate max-w-full text-[10px] font-semibold">
+                      <span className="truncate max-w-full text-sm sm:text-base font-extrabold leading-tight">
                         {found.ownerName}
                       </span>
                     </button>
