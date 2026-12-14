@@ -88,6 +88,7 @@ export function BuyukCevsenRoomView({ roomCode }: { roomCode: string }) {
 
   // Onay ve vazgeçme modalları
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [editingParticipantName, setEditingParticipantName] = useState(false);
   const [participantName, setParticipantName] = useState(() =>
     typeof window !== "undefined" ? getSavedEvradParticipantName() : ""
   );
@@ -937,7 +938,10 @@ export function BuyukCevsenRoomView({ roomCode }: { roomCode: string }) {
               </button>
               <button
                 type="button"
-                onClick={() => setShowConfirmModal(true)}
+                onClick={() => {
+                  setEditingParticipantName(false);
+                  setShowConfirmModal(true);
+                }}
                 className="px-4 py-2.5 rounded-xl bg-[#113821] hover:bg-[#1B5E20] text-white text-xs sm:text-sm font-bold shadow-sm"
               >
                 İsmini Yaz ve Onayla
@@ -982,15 +986,29 @@ export function BuyukCevsenRoomView({ roomCode }: { roomCode: string }) {
               <label className="block text-sm font-semibold text-[#14261C] mb-1.5">
                 Adınız / Soyadınız
               </label>
-              <input
-                type="text"
-                value={participantName}
-                onChange={(e) => setParticipantName(e.target.value)}
-                placeholder="Örn: Ayşe Hanım"
-                className="w-full rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 text-base focus:outline-none focus:border-[#113821]"
-                autoFocus
-                required
-              />
+              {Boolean(participantName.trim()) && !editingParticipantName ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 text-sm">
+                  <span className="font-semibold text-[#113821]">
+                    Katılımcı: {participantName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEditingParticipantName(true)}
+                    className="text-xs font-bold text-[#1B7A3E] hover:underline"
+                  >
+                    Değiştir
+                  </button>
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  value={participantName}
+                  onChange={(e) => setParticipantName(e.target.value)}
+                  placeholder="Örn: Ayşe Hanım"
+                  className="w-full rounded-xl border border-[#D5CFC2] bg-[#FAF9F5] px-3.5 py-2.5 text-base focus:outline-none focus:border-[#113821]"
+                  required
+                />
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">

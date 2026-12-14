@@ -11,8 +11,17 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { getFirebaseDb, isFirebaseConfigured } from "@/lib/firebase";
-import { idbGet, idbSet, normalizeRoomId } from "@/lib/persistence";
-import { Participant, RoomConfig } from "@/types/hatim";
+import {
+  bulkReplaceSegments,
+  bulkReplaceZikirEntries,
+} from "@/lib/flexibleStore";
+import {
+  generateRoomCode,
+  idbGet,
+  idbSet,
+  normalizeRoomId,
+} from "@/lib/persistence";
+import { HatimRoomBackup, Participant, RoomConfig } from "@/types/hatim";
 
 function roomMetaKey(roomId: string): string {
   return `hatim_room_meta_${normalizeRoomId(roomId)}_v1`;
@@ -50,7 +59,7 @@ export function loadRoomConfig(
       fallbackStartDate && /^\d{4}-\d{2}-\d{2}$/.test(fallbackStartDate)
         ? fallbackStartDate
         : todayFallback,
-    adminPin: "1453",
+    adminPin: undefined,
     createdAt: new Date().toISOString(),
   };
 }
@@ -537,4 +546,59 @@ export async function incrementParticipantKudos(
     },
     roomId
   );
+}
+
+export async function importFullRoomBackup(
+  backup: HatimRoomBackup
+): Promise<RoomConfig> {
+  const rawConfig = backup?.roomConfig;
+  if (!rawConfig || typeof rawConfig !== "object") {
+    throw new Error("Geçersiz yedek dosyası: oda yapılandırması eksik.");
+  }
+
+  const resolvedId = rawConfig.id?.trim()
+    ? normalizeRoomId(rawConfig.id)
+    : normalizeRoomId(generateRoomCode());
+
+  const resolvedTitle =
+    typeof rawConfig.title === "string" && rawConfig.title.trim()
+      ? rawConfig.title.trim()
+      : "Hatim Odası";
+
+  const todayFallback = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  const resolvedStartDate =
+    typeof rawConfig.startDate === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(rawConfig.startDate)
+      ? rawConfig.startDate
+      : todayFallback;
+
+  const cleanRoom: RoomConfig = stripUndefined({
+    ...rawConfig,
+    id: resolvedId,
+    title: resolvedTitle,
+    startDate: resolvedStartDate,
+    createdAt: rawConfig.createdAt || new Date().toISOString(),
+  });
+
+  await saveRoomConfig(cleanRoom);
+  await bulkReplaceParticipants(
+    Array.isArray(backup.participants) ? backup.participants : [],
+    cleanRoom.id
+  );
+  await bulkReplaceSegments(
+    cleanRoom.id,
+    Array.isArray(backup.segmentClaims) ? backup.segmentClaims : []
+  );
+  await bulkReplaceZikirEntries(
+    cleanRoom.id,
+    Array.isArray(backup.zikirEntries) ? backup.zikirEntries : []
+  );
+
+  return cleanRoom;
 }

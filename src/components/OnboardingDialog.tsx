@@ -18,7 +18,11 @@ import {
   generatePersonalSchedule,
   getTodayIstanbulISO,
 } from "@/lib/calendar";
-import { findParticipantByName, generateRoomCode } from "@/lib/persistence";
+import {
+  findParticipantByName,
+  generateRandomPin,
+  generateRoomCode,
+} from "@/lib/persistence";
 import { buildRoomInviteUrl } from "@/lib/store";
 import { Participant, RoomConfig } from "@/types/hatim";
 import { HatimDatePicker } from "./HatimDatePicker";
@@ -176,7 +180,7 @@ function OnboardingDialogInner({
         id,
         title: cleanTitle,
         startDate: newRoomDate,
-        adminPin: "1453",
+        adminPin: generateRandomPin(),
         createdAt: new Date().toISOString(),
       };
       await onCreateRoom(room);
@@ -274,7 +278,6 @@ function OnboardingDialogInner({
                 value={newRoomTitle}
                 onChange={(e) => setNewRoomTitle(e.target.value)}
                 placeholder="Örn: Sağnak Ailesi Hatmi"
-                autoFocus
                 className="w-full rounded-xl border border-[#113821]/20 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
               />
             </div>
@@ -388,7 +391,6 @@ function OnboardingDialogInner({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Adınızı yazın..."
-                    autoFocus
                     className="w-full rounded-xl border border-[#113821]/20 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
                   />
                 </div>
@@ -480,7 +482,6 @@ function OnboardingDialogInner({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Adınız Soyadınız"
-                    autoFocus
                     className="w-full rounded-xl border border-[#113821]/20 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
                   />
                 </div>

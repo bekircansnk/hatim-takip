@@ -42,6 +42,15 @@ export function generateRoomCode(): string {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
+export function generateRandomPin(): string {
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    return String(1000 + (arr[0] % 9000));
+  }
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
 /** Eski uzun slug'lı odalar için deterministik 4 haneli kod; mevcut 4 haneli kodlara (sayısal veya alfanümerik) dokunmaz */
 export function toFourDigitCode(rawId: string): string {
   const clean = normalizeRoomId(rawId);

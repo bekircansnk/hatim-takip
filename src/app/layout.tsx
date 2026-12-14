@@ -42,6 +42,7 @@ export const viewport: Viewport = {
   themeColor: "#113821",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -52,9 +53,9 @@ export default function RootLayout({
   return (
     <html
       lang="tr"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased overflow-x-clip w-full max-w-[100vw]`}
     >
-      <body className="min-h-full flex flex-col bg-[#FAF9F5] text-[#14261C]">
+      <body className="min-h-full flex flex-col bg-[#FAF9F5] text-[#14261C] overflow-x-clip w-full max-w-[100vw]">
         {children}
       </body>
     </html>

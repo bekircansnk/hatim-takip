@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -11,15 +11,19 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   DoorOpen,
   KeyRound,
   Layers,
   PlusCircle,
+  RefreshCw,
   Repeat,
   Search,
   Share2,
+  ShieldCheck,
   Sparkles,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -32,12 +36,14 @@ import {
 } from "@/lib/calendar";
 import {
   RecentRoom,
+  generateRandomPin,
   generateRoomCode,
   normalizeRoomId,
   normalizeTurkishName,
 } from "@/lib/persistence";
 import {
   HatimMode,
+  HatimRoomBackup,
   Participant,
   RoomConfig,
   ZikirReadingConfig,
@@ -57,6 +63,11 @@ interface LandingViewProps {
     startDate?: string
   ) => void;
   onToggleArchiveRoom: (roomId: string, archived: boolean) => void;
+  onImportRoomBackup: (backup: HatimRoomBackup) => Promise<void>;
+  onJoinRoomAsAdmin: (
+    roomId: string,
+    pin: string
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export function LandingView({
@@ -64,6 +75,8 @@ export function LandingView({
   onCreateRoomAndStart,
   onJoinRoomByInput,
   onToggleArchiveRoom,
+  onImportRoomBackup,
+  onJoinRoomAsAdmin,
 }: LandingViewProps) {
   const router = useRouter();
   const todayISO = useMemo(() => getTodayIstanbulISO(), []);
@@ -72,7 +85,26 @@ export function LandingView({
   const [roomMode, setRoomMode] = useState<HatimMode>("donerli");
   const [roomTitle, setRoomTitle] = useState("");
   const [startDate, setStartDate] = useState(todayISO);
-  const [adminPin, setAdminPin] = useState("1453");
+  const [targetEndDate, setTargetEndDate] = useState("");
+  const [adminPin, setAdminPin] = useState("0000");
+
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      setAdminPin(generateRandomPin());
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  // Yeni cihazdan yönetici girişi state'leri
+  const [adminLoginOpen, setAdminLoginOpen] = useState(false);
+  const [adminRoomInput, setAdminRoomInput] = useState("");
+  const [adminPinInput, setAdminPinInput] = useState("");
+  const [adminLoginLoading, setAdminLoginLoading] = useState(false);
+  const [adminLoginError, setAdminLoginError] = useState<string | null>(null);
   const [pagesPerSegment, setPagesPerSegment] = useState(5);
   const [readings, setReadings] = useState<ZikirReadingConfig[]>([
     { id: "yasin", name: "Yâsîn-i Şerîf", targetCount: 20 },
@@ -156,7 +188,8 @@ export function LandingView({
               readings: activeReadings,
             }
           : {}),
-        adminPin: adminPin.trim() || "1453",
+        ...(targetEndDate ? { targetEndDate } : {}),
+        adminPin: adminPin.trim() || generateRandomPin(),
         ownerName: cleanFounder,
         createdAt: now,
       };
@@ -222,6 +255,56 @@ export function LandingView({
     }
 
     onJoinRoomByInput(normalizeRoomId(raw));
+  }
+
+  async function handleImportFileChange(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setImportError(null);
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as HatimRoomBackup;
+      if (!parsed?.roomConfig?.id || !parsed?.roomConfig?.title) {
+        setImportError(
+          "Geçersiz yedek dosyası. Lütfen geçerli bir HatimTakip JSON yedeği seçin."
+        );
+        return;
+      }
+      await onImportRoomBackup(parsed);
+    } catch {
+      setImportError(
+        "Yedek dosyası okunamadı. Dosyanın geçerli bir JSON yedeği olduğundan emin olun."
+      );
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function handleAdminJoinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanCode = adminRoomInput.trim();
+    const cleanPin = adminPinInput.trim();
+    if (!cleanCode || !cleanPin) return;
+
+    setAdminLoginError(null);
+    setAdminLoginLoading(true);
+    try {
+      const res = await onJoinRoomAsAdmin(cleanCode, cleanPin);
+      if (!res.ok) {
+        setAdminLoginError(
+          res.error || "Oda kodu veya yönetici şifresi eşleşmedi."
+        );
+      }
+    } catch {
+      setAdminLoginError("Bağlantı hatası. Lütfen tekrar deneyin.");
+    } finally {
+      setAdminLoginLoading(false);
+    }
   }
 
   const demoCards = [
@@ -489,16 +572,42 @@ export function LandingView({
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Yeni Oda Oluştur */}
         <section className="rounded-2xl border border-[#113821]/15 bg-white p-6 shadow-sm lg:col-span-3">
-          <div className="mb-4">
-            <h3 className="flex items-center gap-2 text-lg font-bold text-[#113821]">
-              <PlusCircle className="h-5 w-5 text-[#1B7A3E]" />
-              Yeni Hatim Odası Oluştur
-            </h3>
-            <p className="text-xs text-[#14261C]/65">
-              Odayı kurduğunuzda yönetici yetkisi tarayıcınızda otomatik açılır;
-              tüm katılımcıları ve oda ayarlarını düzenleyebilirsiniz.
-            </p>
+          <div className="mb-4 flex items-start justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-lg font-bold text-[#113821]">
+                <PlusCircle className="h-5 w-5 text-[#1B7A3E]" />
+                Yeni Hatim Odası Oluştur
+              </h3>
+              <p className="text-xs text-[#14261C]/65">
+                Odayı kurduğunuzda yönetici yetkisi tarayıcınızda otomatik açılır;
+                tüm katılımcıları ve oda ayarlarını düzenleyebilirsiniz.
+              </p>
+            </div>
+            <div className="shrink-0">
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json"
+                onChange={handleImportFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => importInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C5A059]/60 bg-[#FAF8F5] px-3 py-2 text-xs font-bold text-[#113821] transition hover:border-[#113821] hover:bg-[#113821] hover:text-white disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {importing ? "Aktarılıyor..." : "İçeri Aktar"}
+              </button>
+            </div>
           </div>
+
+          {importError && (
+            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+              {importError}
+            </div>
+          )}
 
           <form onSubmit={handleCreateSubmit} className="space-y-4">
             {/* 4 Hatim & Evrâd Modu Seçici */}
@@ -583,16 +692,27 @@ export function LandingView({
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#113821]/80">
                   Oda Şifresi (Yönetici)
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={adminPin}
-                  onChange={(e) => setAdminPin(e.target.value)}
-                  placeholder="Örn: 1453"
-                  className="w-full rounded-xl border border-[#113821]/20 bg-[#FAF9F5] px-3.5 py-2.5 font-mono text-sm outline-none focus:border-[#113821] focus:bg-white"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    required
+                    value={adminPin}
+                    onChange={(e) => setAdminPin(e.target.value)}
+                    placeholder="4 haneli şifre"
+                    className="w-full rounded-xl border border-[#113821]/20 bg-[#FAF9F5] px-3.5 py-2.5 font-mono text-sm outline-none focus:border-[#113821] focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setAdminPin(generateRandomPin())}
+                    title="Yeni rastgele 4 haneli şifre üret"
+                    aria-label="Yeni rastgele 4 haneli şifre üret"
+                    className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-[#113821]/20 bg-[#FAF9F5] text-[#113821] transition hover:border-[#C5A059] hover:bg-white"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </button>
+                </div>
                 <span className="mt-0.5 block text-[10px] text-[#14261C]/60">
-                  Oda ayarlarını düzenleme şifresi
+                  Yeni telefonda yönetici olmak için bu 4 haneli şifreyi saklayın
                 </span>
               </div>
             </div>
@@ -909,6 +1029,28 @@ export function LandingView({
               />
             )}
 
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[#113821]/80">
+                  Bitiş Hedef Tarihi (İsteğe Bağlı)
+                </span>
+                {targetEndDate && (
+                  <button
+                    type="button"
+                    onClick={() => setTargetEndDate("")}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#14261C]/65 hover:bg-[#113821]/10 hover:text-[#113821]"
+                  >
+                    <X className="h-3 w-3" />
+                    Temizle
+                  </button>
+                )}
+              </div>
+              <HatimDatePicker
+                value={targetEndDate}
+                onChange={setTargetEndDate}
+              />
+            </div>
+
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#113821]/80">
                 Sizin Adınız Soyadınız (Oda Kurucusu)
@@ -991,6 +1133,68 @@ export function LandingView({
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
+
+            <div className="mt-4 border-t border-[#113821]/10 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminLoginOpen((v) => !v);
+                  setAdminLoginError(null);
+                }}
+                className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-[#113821]/80 transition hover:text-[#113821]"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#C5A059]" />
+                  Oda yöneticisi misiniz? Yeni cihazdan giriş yapın
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                    adminLoginOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {adminLoginOpen && (
+                <form
+                  onSubmit={handleAdminJoinSubmit}
+                  className="mt-3 space-y-2.5 rounded-xl border border-[#C5A059]/35 bg-[#FAF8F5] p-3"
+                >
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={adminRoomInput}
+                      onChange={(e) => setAdminRoomInput(e.target.value)}
+                      placeholder="4 haneli oda kodu"
+                      className="w-full rounded-lg border border-[#113821]/20 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#113821]"
+                    />
+                    <input
+                      type="password"
+                      required
+                      value={adminPinInput}
+                      onChange={(e) => setAdminPinInput(e.target.value)}
+                      placeholder="4 haneli şifre"
+                      className="w-full rounded-lg border border-[#113821]/20 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#113821]"
+                    />
+                  </div>
+                  {adminLoginError && (
+                    <p className="text-[11px] font-semibold text-red-600">
+                      {adminLoginError}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={adminLoginLoading}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#113821] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#1B5E20] disabled:opacity-50"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#D4AF37]" />
+                    {adminLoginLoading
+                      ? "Doğrulanıyor..."
+                      : "Yönetici Olarak Gir"}
+                  </button>
+                </form>
+              )}
+            </div>
           </section>
 
           {/* İnteraktif Mini Demo Önizleme */}

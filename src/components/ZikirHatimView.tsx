@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { formatDateTR } from "@/lib/calendar";
 import {
   deleteZikirEntry,
   incrementZikirReadCount,
@@ -85,6 +86,7 @@ export function ZikirHatimView({
     count: number;
     ownerName: string;
   } | null>(null);
+  const [editingConfirmName, setEditingConfirmName] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ZikirEntry | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -208,6 +210,7 @@ export function ZikirHatimView({
     e.preventDefault();
     const clean = nameInput.trim();
     if (!clean || countInput < 1 || !selectedReading) return;
+    setEditingConfirmName(false);
     setPendingTake({
       reading: selectedReading,
       count: countInput,
@@ -262,6 +265,11 @@ export function ZikirHatimView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-extrabold">{roomConfig.title}</h2>
+            {roomConfig.targetEndDate && (
+              <div className="mt-1.5 inline-flex items-center rounded-lg bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#D4AF37]">
+                Hedef Bitiş: {formatDateTR(roomConfig.targetEndDate).formattedDate}
+              </div>
+            )}
             <p className="mt-1 text-xs text-white/80">
               Toplam Hedef: <strong>{totalTarget} Adet</strong> • Alınan:{" "}
               <strong>{totals.claimed}</strong> • Kalan:{" "}
@@ -623,16 +631,30 @@ export function ZikirHatimView({
                 <label className="mb-1 block text-xs font-bold text-[#113821]">
                   Katılımcı Adı
                 </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  value={pendingTake.ownerName}
-                  onChange={(e) =>
-                    setPendingTake({ ...pendingTake, ownerName: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-[#113821]/20 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
-                />
+                {Boolean(currentUserName.trim()) && !editingConfirmName ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#113821]/15 bg-white px-3.5 py-2.5 text-sm">
+                    <span className="font-semibold text-[#113821]">
+                      Katılımcı: {pendingTake.ownerName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingConfirmName(true)}
+                      className="text-xs font-bold text-[#1B7A3E] hover:underline"
+                    >
+                      Değiştir
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={pendingTake.ownerName}
+                    onChange={(e) =>
+                      setPendingTake({ ...pendingTake, ownerName: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-[#113821]/20 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
+                  />
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

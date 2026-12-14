@@ -46,6 +46,7 @@ import {
   deleteParticipant,
   deleteRoomCompletely,
   fetchKnownRoomsFromCloud,
+  importFullRoomBackup,
   incrementParticipantKudos,
   loadRoomConfig,
   markDaysAsDeferred,
@@ -57,6 +58,7 @@ import {
   upsertParticipant,
 } from "@/lib/store";
 import {
+  HatimRoomBackup,
   JuzSegmentClaim,
   Participant,
   RoomConfig,
@@ -393,6 +395,49 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     }
   }
 
+  async function handleImportRoomBackup(backup: HatimRoomBackup) {
+    const room = await importFullRoomBackup(backup);
+    markRoomOwner(room.id);
+    saveRecentRoom({
+      id: room.id,
+      title: room.title,
+      startDate: room.startDate,
+      lastVisitedAt: new Date().toISOString(),
+      mode: room.mode,
+      ownerName: room.ownerName,
+      targetCount: room.targetCount,
+      unitLabel: room.unitLabel,
+      isOwner: true,
+    });
+    setRecentRooms(loadRecentRooms());
+    setRoomConfig(room);
+    setRoomConfigLoaded(true);
+    roomModeRef.current = room.mode ?? "donerli";
+    setRoomId(room.id);
+    setActiveTab("personal");
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", buildRoomPath(room.id));
+    }
+  }
+
+  async function handleJoinRoomAsAdmin(
+    targetRoomId: string,
+    pin: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const clean = toFourDigitCode(normalizeRoomId(targetRoomId));
+    const rooms = await fetchKnownRoomsFromCloud([clean]);
+    const cfg = rooms[0] ?? loadRoomConfig(clean);
+    if (cfg.adminPin && cfg.adminPin.trim() === pin.trim()) {
+      markRoomOwner(clean);
+      await handleJoinRoomByInput(clean);
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      error: "Oda kodu veya yönetici şifresi eşleşmedi.",
+    };
+  }
+
   async function handleCopyRoomInvite() {
     if (typeof window === "undefined") return;
     const url = buildRoomInviteUrl(roomConfig);
@@ -407,6 +452,8 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     setCodeCopied(true);
     setTimeout(() => setCodeCopied(false), 2500);
   }
+
+  const isCurrentRoomOwner = roomId ? isRoomOwner(roomId) : false;
 
   const tabs: { id: TabId; label: string; icon: React.ReactNode }[] =
     roomMode === "donerli"
@@ -431,11 +478,15 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
             label: "Grup Matrisi",
             icon: <Grid3X3 className="h-4 w-4" />,
           },
-          {
-            id: "admin",
-            label: "Yönetici & Bildirim",
-            icon: <Settings className="h-4 w-4" />,
-          },
+          ...(isCurrentRoomOwner
+            ? [
+                {
+                  id: "admin" as const,
+                  label: "Ayarlar",
+                  icon: <Settings className="h-4 w-4" />,
+                },
+              ]
+            : []),
         ]
       : [
           {
@@ -444,15 +495,19 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
               roomMode === "esnek" ? "Cüz & Sayfa Dağıtımı" : "Sure & Zikir",
             icon: <BookOpen className="h-4 w-4" />,
           },
-          {
-            id: "admin",
-            label: "Yönetici & Ayarlar",
-            icon: <Settings className="h-4 w-4" />,
-          },
+          ...(isCurrentRoomOwner
+            ? [
+                {
+                  id: "admin" as const,
+                  label: "Ayarlar",
+                  icon: <Settings className="h-4 w-4" />,
+                },
+              ]
+            : []),
         ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF9F5] text-[#14261C]">
+    <div className="flex min-h-screen w-full max-w-full flex-col overflow-x-clip bg-[#FAF9F5] text-[#14261C]">
       {/* Üst Başlık */}
       <header className="no-print border-b border-[#C5A059]/35 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -583,6 +638,8 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
               const updated = toggleArchiveRoom(id, archived);
               setRecentRooms(updated);
             }}
+            onImportRoomBackup={handleImportRoomBackup}
+            onJoinRoomAsAdmin={handleJoinRoomAsAdmin}
           />
         ) : !ready || !roomConfigLoaded ? (
           <div className="rounded-2xl border border-[#113821]/10 bg-white p-10 text-center text-sm text-[#14261C]/65">
@@ -740,12 +797,14 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
               </div>
             )}
 
-            {activeTab === "admin" && (
+            {activeTab === "admin" && isCurrentRoomOwner && (
               <div role="tabpanel" aria-labelledby="tab-admin">
                 <AdminPanelTab
                   roomConfig={roomConfig}
-                  isOwner={isRoomOwner(roomId)}
+                  isOwner={isCurrentRoomOwner}
                   participants={participants}
+                  segmentClaims={segmentClaims}
+                  zikirEntries={zikirEntries}
                   onUpdateRoomConfig={async (nextCfg, syncAllDate) => {
                     await saveRoomConfig(nextCfg);
                     setRoomConfig(nextCfg);

@@ -2,23 +2,22 @@
 
 import { useMemo, useState } from "react";
 import {
-  AlertTriangle,
-  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Layers,
   Lock,
   Trash2,
   User,
   X,
+  AlertTriangle,
+  BookOpen,
 } from "lucide-react";
 import {
   JuzSlot,
   computeJuzSlots,
-  getJuzRange,
+  formatDateTR,
   resolveClaimPageRange,
 } from "@/lib/calendar";
 import {
@@ -65,6 +64,7 @@ export function FlexibleHatimView({
   const [filterMode, setFilterMode] = useState<"all" | "mine" | "empty">("all");
   const [pendingClaim, setPendingClaim] = useState<PendingClaim | null>(null);
   const [confirmOwnerName, setConfirmOwnerName] = useState("");
+  const [editingConfirmName, setEditingConfirmName] = useState(false);
   const [pendingRelease, setPendingRelease] = useState<{
     claim: JuzSegmentClaim;
     label: string;
@@ -116,6 +116,7 @@ export function FlexibleHatimView({
 
   function openClaimModal(next: PendingClaim) {
     setConfirmOwnerName(nameInput.trim() || activeName);
+    setEditingConfirmName(false);
     setPendingClaim(next);
   }
 
@@ -212,6 +213,11 @@ export function FlexibleHatimView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xl font-extrabold">{roomConfig.title}</h2>
+              {roomConfig.targetEndDate && (
+                <div className="mt-1.5 inline-flex items-center rounded-lg bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#D4AF37]">
+                  Hedef Bitiş: {formatDateTR(roomConfig.targetEndDate).formattedDate}
+                </div>
+              )}
               <p className="mt-1 text-xs text-white/80">
                 Yeni boş parçalar{" "}
                 <strong>
@@ -314,18 +320,15 @@ export function FlexibleHatimView({
           const uniqueOwners = Array.from(
             new Set(occupiedSlots.map((s) => s.claim!.ownerName))
           );
-          const mushaf = getJuzRange(juz, "diyanet");
 
-          const miniGridCols =
-            slots.length === 1
-              ? "grid-cols-1"
-              : slots.length === 2
+          const slotGridCols =
+            slots.length <= 2
               ? "grid-cols-2"
               : slots.length <= 4
-              ? "grid-cols-4"
-              : slots.length === 5
-              ? "grid-cols-5"
-              : "grid-cols-5 sm:grid-cols-10";
+              ? "grid-cols-2"
+              : slots.length <= 5
+              ? "grid-cols-3 sm:grid-cols-5"
+              : "grid-cols-4 sm:grid-cols-5";
 
           return (
             <div
@@ -348,9 +351,6 @@ export function FlexibleHatimView({
                       {occupiedSlots.length}/{slots.length} Parça
                     </span>
                   </div>
-                  <div className="mt-0.5 text-[11px] font-medium text-[#14261C]/60">
-                    Mushaf: {mushaf.label} ({mushaf.pageCount} s.)
-                  </div>
                   <div className="mt-1 text-xs text-[#14261C]/70">
                     {uniqueOwners.length > 0
                       ? uniqueOwners.join(", ")
@@ -363,30 +363,116 @@ export function FlexibleHatimView({
                 )}
               </div>
 
-              {/* Dinamik Parça Durum Çubuğu */}
-              <div className={`mt-3 grid gap-1 ${miniGridCols}`}>
+              {/* Doğrudan Tıklanabilir Parça Kutucukları */}
+              <div className={`mt-3 grid gap-1.5 ${slotGridCols}`}>
                 {slots.map((slot) => {
                   const found = slot.claim;
+                  if (!found) {
+                    return (
+                      <button
+                        key={slot.key}
+                        type="button"
+                        onClick={() =>
+                          openClaimModal({
+                            kind: "single",
+                            juz,
+                            slot,
+                            summaryLabel: `${juz}. Cüz • ${slot.label}`,
+                          })
+                        }
+                        className="min-h-[54px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border border-dashed border-[#113821]/25 bg-[#FAF9F5] text-[#113821] hover:border-[#113821] hover:bg-[#EAF7EE]/60"
+                      >
+                        <span className="font-mono text-xs font-extrabold">
+                          {slot.shortLabel}
+                        </span>
+                        <span className="text-[10px] font-medium text-[#14261C]/60">
+                          Boş
+                        </span>
+                      </button>
+                    );
+                  }
+
+                  const owned = isOwnedByDevice(
+                    found.ownerDeviceId,
+                    found.ownerName,
+                    deviceId,
+                    activeName
+                  );
+
+                  if (owned) {
+                    return (
+                      <div key={slot.key} className="relative">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void toggleSegmentRead(roomConfig.id, found)
+                          }
+                          title={
+                            found.isRead
+                              ? "Okunmadı olarak işaretle"
+                              : "Okundu olarak işaretle"
+                          }
+                          className={`w-full min-h-[54px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border ${
+                            found.isRead
+                              ? "border-[#1B7A3E] bg-[#1B7A3E] text-white"
+                              : "border-[#C5A059] bg-[#C5A059]/20 text-[#113821] hover:bg-[#C5A059]/30"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold">
+                            {slot.shortLabel}
+                            {found.isRead ? (
+                              <Check className="h-3 w-3 shrink-0 text-white" />
+                            ) : (
+                              <span className="h-2 w-2 shrink-0 rounded-full bg-[#D4AF37]" />
+                            )}
+                          </span>
+                          <span className="truncate max-w-full text-[10px] font-semibold">
+                            {found.ownerName}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingRelease({
+                              claim: found,
+                              label: `${juz}. Cüz • ${slot.label}`,
+                            });
+                          }}
+                          aria-label="Bırak"
+                          title="Bırak"
+                          className={`absolute right-1 top-1 rounded-md p-0.5 transition ${
+                            found.isRead
+                              ? "text-white/75 hover:bg-white/20 hover:text-white"
+                              : "text-[#113821]/50 hover:bg-red-100 hover:text-red-700"
+                          }`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    );
+                  }
+
                   return (
-                    <div
+                    <button
                       key={slot.key}
-                      title={
-                        found
-                          ? `${slot.label} • ${found.ownerName} (${
-                              found.isRead ? "Okundu" : "Alındı"
-                            })`
-                          : `${slot.label} • Boş`
-                      }
-                      className={`rounded-md py-1 text-center font-mono text-[10px] font-bold ${
-                        found?.isRead
-                          ? "bg-[#1B7A3E] text-white"
-                          : found
-                          ? "bg-[#C5A059]/30 text-[#113821]"
-                          : "bg-[#FAF9F5] text-[#14261C]/45 ring-1 ring-[#113821]/10"
+                      type="button"
+                      disabled
+                      title={`${slot.label} • ${found.ownerName}`}
+                      className={`min-h-[54px] px-2 py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-center transition border cursor-not-allowed ${
+                        found.isRead
+                          ? "border-[#1B7A3E]/30 bg-[#1B7A3E]/10 text-[#1B7A3E]"
+                          : "border-[#113821]/10 bg-[#113821]/5 text-[#113821]/70"
                       }`}
                     >
-                      {slot.shortLabel}
-                    </div>
+                      <span className="inline-flex items-center gap-1 font-mono text-xs font-extrabold">
+                        {slot.shortLabel}
+                        <Lock className="h-3 w-3 shrink-0" />
+                      </span>
+                      <span className="truncate max-w-full text-[10px] font-semibold">
+                        {found.ownerName}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
@@ -463,33 +549,6 @@ export function FlexibleHatimView({
               {/* Açılır Sayfa Detayı */}
               {isExpanded && (
                 <div className="mt-3 space-y-2 border-t border-[#113821]/10 pt-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FAF9F5] px-3 py-2 text-[11px]">
-                    <span className="font-semibold text-[#113821]">
-                      Mushaf {mushaf.label}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={mushaf.quranComUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-bold text-[#1B7A3E] hover:underline"
-                      >
-                        Quran.com
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                      <span className="text-[#14261C]/30">|</span>
-                      <a
-                        href={mushaf.diyanetUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-bold text-[#113821] hover:underline"
-                      >
-                        Diyanet Mushaf
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                  </div>
-
                   <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
                     {slots.map((slot) => {
                       const claim = slot.claim;
@@ -624,15 +683,29 @@ export function FlexibleHatimView({
                 <label className="mb-1 block text-xs font-bold text-[#113821]">
                   Katılımcı Adı
                 </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  value={confirmOwnerName}
-                  onChange={(e) => setConfirmOwnerName(e.target.value)}
-                  placeholder="Adınız Soyadınız"
-                  className="w-full rounded-xl border border-[#113821]/20 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
-                />
+                {Boolean(activeName) && !editingConfirmName ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#113821]/15 bg-white px-3.5 py-2.5 text-sm">
+                    <span className="font-semibold text-[#113821]">
+                      Katılımcı: {confirmOwnerName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingConfirmName(true)}
+                      className="text-xs font-bold text-[#1B7A3E] hover:underline"
+                    >
+                      Değiştir
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={confirmOwnerName}
+                    onChange={(e) => setConfirmOwnerName(e.target.value)}
+                    placeholder="Adınız Soyadınız"
+                    className="w-full rounded-xl border border-[#113821]/20 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#113821] focus:ring-2 focus:ring-[#113821]/15"
+                  />
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

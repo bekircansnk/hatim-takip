@@ -75,6 +75,8 @@ export interface RoomConfig {
   mode?: HatimMode;
   /** Odaya katılan herkes için sabit başlangıç tarihi (YYYY-MM-DD) */
   startDate: string;
+  /** İsteğe bağlı bitiş hedef tarihi (YYYY-MM-DD) */
+  targetEndDate?: string;
   /** Cüz/Sayfa modunda her parçanın kaç sayfa olacağı (1..20, varsayılan 5) */
   pagesPerSegment?: number;
   /** Sure/Zikir modu için hedef adet (ör. 20, 41, 4444) */
@@ -116,5 +118,14 @@ export interface ZikirEntry {
   count: number;
   readCount: number;
   updatedAt: string;
+}
+
+export interface HatimRoomBackup {
+  version: 1;
+  exportedAt: string;
+  roomConfig: RoomConfig;
+  participants: Participant[];
+  segmentClaims: JuzSegmentClaim[];
+  zikirEntries: ZikirEntry[];
 }
 

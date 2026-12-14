@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   increment,
   onSnapshot,
   setDoc,
@@ -246,6 +247,25 @@ export async function releaseSegment(
   saveLocalSegments(safe, list);
 }
 
+export async function bulkReplaceSegments(
+  roomId: string,
+  claims: JuzSegmentClaim[]
+): Promise<void> {
+  const safe = normalizeRoomId(roomId);
+  const db = getFirebaseDb();
+  if (db) {
+    const colRef = collection(db, "hatim_rooms", safe, "segments");
+    const existing = await getDocs(colRef);
+    const batch = writeBatch(db);
+    existing.docs.forEach((d) => batch.delete(d.ref));
+    claims.forEach((item) => {
+      batch.set(doc(colRef, item.id), item);
+    });
+    await batch.commit();
+  }
+  saveLocalSegments(safe, claims);
+}
+
 /* ==================== SURE / VİRD-ZİKİR ==================== */
 
 function loadLocalZikir(roomId: string): ZikirEntry[] {
@@ -381,4 +401,23 @@ export async function incrementZikirReadCount(
       : e
   );
   saveLocalZikir(safe, list);
+}
+
+export async function bulkReplaceZikirEntries(
+  roomId: string,
+  entries: ZikirEntry[]
+): Promise<void> {
+  const safe = normalizeRoomId(roomId);
+  const db = getFirebaseDb();
+  if (db) {
+    const colRef = collection(db, "hatim_rooms", safe, "zikir");
+    const existing = await getDocs(colRef);
+    const batch = writeBatch(db);
+    existing.docs.forEach((d) => batch.delete(d.ref));
+    entries.forEach((item) => {
+      batch.set(doc(colRef, item.id), item);
+    });
+    await batch.commit();
+  }
+  saveLocalZikir(safe, entries);
 }
