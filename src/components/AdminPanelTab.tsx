@@ -2,12 +2,15 @@
 
 import { useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Cloud,
   Download,
+  Layers,
   Lock,
   MessageCircle,
   Plus,
   Send,
+  ShieldCheck,
   Trash2,
   Upload,
   Users,
@@ -57,6 +60,12 @@ export function AdminPanelTab({
   const [roomTitleEdit, setRoomTitleEdit] = useState(roomConfig.title);
   const [roomDateEdit, setRoomDateEdit] = useState(roomConfig.startDate);
   const [roomPinEdit, setRoomPinEdit] = useState(expectedPin);
+  const [pendingPageStep, setPendingPageStep] = useState<number | null>(null);
+  const roomMode = roomConfig.mode ?? "donerli";
+  const currentPagesPerSegment = Math.max(
+    1,
+    Math.min(20, Math.round(roomConfig.pagesPerSegment || 5))
+  );
 
   const [newName, setNewName] = useState("");
   const [newStartDate, setNewStartDate] = useState(roomConfig.startDate);
@@ -281,7 +290,128 @@ export function AdminPanelTab({
         </form>
       </div>
 
-      {/* Yeni Katılımcı Ekle */}
+      {/* Esnek Mod: Sayfa Bölümü Ayarı (Yalnızca Yönetici) */}
+      {roomMode === "esnek" && (
+        <div className="rounded-2xl border border-[#C5A059]/45 bg-white p-5 shadow-sm">
+          <h3 className="mb-1 flex items-center gap-2 text-base font-bold text-[#113821]">
+            <Layers className="h-4 w-4 text-[#C5A059]" />
+            Sayfa Bölümü Ayarı (Yönetici)
+          </h3>
+          <p className="mb-3 text-xs text-[#14261C]/70">
+            Şu anki bölüm:{" "}
+            <strong>
+              {currentPagesPerSegment === 20
+                ? "20 (Tam Cüz)"
+                : `${currentPagesPerSegment} Sayfa`}
+            </strong>
+            . Değişiklik yalnızca henüz alınmamış boş sayfaları yeniden böler.
+          </p>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { val: 1, label: "1 Sayfa" },
+              { val: 2, label: "2'şer" },
+              { val: 4, label: "4'er" },
+              { val: 5, label: "5'er (1 Hizb)" },
+              { val: 10, label: "10 (Yarım Cüz)" },
+              { val: 20, label: "20 (Tam Cüz)" },
+            ].map((p) => (
+              <button
+                key={p.val}
+                type="button"
+                onClick={() => {
+                  if (p.val !== currentPagesPerSegment) {
+                    setPendingPageStep(p.val);
+                  }
+                }}
+                className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                  currentPagesPerSegment === p.val
+                    ? "border-[#113821] bg-[#113821] text-white"
+                    : "border-[#113821]/15 bg-[#FAF9F5] text-[#113821] hover:border-[#C5A059]"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {pendingPageStep !== null && (
+            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div>
+                  <div className="font-bold text-amber-950">
+                    Sayfa bölümü değiştirilsin mi?
+                  </div>
+                  <p className="mt-1 text-amber-900/85">
+                    Daha önce alınan ve okunan parçalar korunur, yalnızca boş
+                    sayfalar{" "}
+                    <strong>
+                      {pendingPageStep === 20
+                        ? "Tam Cüz (20 sayfa)"
+                        : `${pendingPageStep}'er sayfa`}
+                    </strong>{" "}
+                    olarak yeniden bölünür.
+                  </p>
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPendingPageStep(null)}
+                      className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-950"
+                    >
+                      Vazgeç
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextStep = pendingPageStep;
+                        setPendingPageStep(null);
+                        await onUpdateRoomConfig(
+                          { ...roomConfig, pagesPerSegment: nextStep },
+                          false
+                        );
+                        setStatusMsg(
+                          `Sayfa bölümü güncellendi: ${
+                            nextStep === 20
+                              ? "Tam Cüz"
+                              : `${nextStep}'er sayfa`
+                          }. Alınmış parçalar korundu.`
+                        );
+                      }}
+                      className="rounded-lg bg-[#113821] px-3.5 py-1.5 font-bold text-white hover:bg-[#1B5E20]"
+                    >
+                      Onayla ve Değiştir
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Esnek & Zikir Modları: Sahiplik Zırhı Bilgilendirmesi */}
+      {roomMode !== "donerli" && (
+        <div className="rounded-2xl border border-[#1B7A3E]/30 bg-[#EAF7EE]/60 p-5 shadow-sm">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#1B7A3E]" />
+            <div>
+              <h3 className="text-sm font-extrabold text-[#113821]">
+                Cihaz Sahipliği Koruması Aktif
+              </h3>
+              <p className="mt-1 text-xs text-[#14261C]/75">
+                Cüz/Sayfa ve Sure/Zikir odalarında katılımcıların aldığı
+                bölümler kendi cihazlarına özel olarak korunur. Oda yöneticisi
+                dâhil başka bir katılımcı başkasının okumasını değiştiremez veya
+                silemez.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Yeni Katılımcı Ekle (Yalnızca Dönerli Hatim) */}
+      {roomMode === "donerli" && (
       <div className="rounded-2xl border border-[#113821]/15 bg-white p-5 shadow-sm">
         <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-[#113821]">
           <Plus className="h-4 w-4 text-[#C5A059]" />
@@ -333,8 +463,10 @@ export function AdminPanelTab({
           </button>
         </form>
       </div>
+      )}
 
-      {/* Katılımcı Listesi */}
+      {/* Katılımcı Listesi (Yalnızca Dönerli Hatim) */}
+      {roomMode === "donerli" && (
       <div className="rounded-2xl border border-[#113821]/15 bg-white p-5 shadow-sm">
         <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-[#113821]">
           <Users className="h-4 w-4 text-[#C5A059]" />
@@ -373,6 +505,7 @@ export function AdminPanelTab({
           ))}
         </div>
       </div>
+      )}
 
       {/* Bildirim, WhatsApp ve Veri Yedekleme */}
       <div className="grid gap-4 md:grid-cols-2">
@@ -412,13 +545,15 @@ export function AdminPanelTab({
             Veri Yönetimi ve Yedekleme
           </h3>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handleMarkEveryonePastRead}
-              className="rounded-xl border border-[#113821]/20 px-3 py-2 text-xs font-semibold text-[#113821] hover:bg-[#113821]/5"
-            >
-              Herkesin Bugüne Kadarkini Okundu Yap
-            </button>
+            {roomMode === "donerli" && (
+              <button
+                type="button"
+                onClick={handleMarkEveryonePastRead}
+                className="rounded-xl border border-[#113821]/20 px-3 py-2 text-xs font-semibold text-[#113821] hover:bg-[#113821]/5"
+              >
+                Herkesin Bugüne Kadarkini Okundu Yap
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportJSON}
@@ -427,31 +562,35 @@ export function AdminPanelTab({
               <Download className="h-3.5 w-3.5" />
               JSON İndir
             </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#113821]/20 px-3 py-2 text-xs font-semibold text-[#113821] hover:bg-[#113821]/5"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              JSON Yükle
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              onChange={handleImportJSON}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={async () => {
-                await onBulkReplace([]);
-                setStatusMsg("Odadaki tüm katılımcılar temizlendi.");
-              }}
-              className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
-            >
-              Odayı Temizle
-            </button>
+            {roomMode === "donerli" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#113821]/20 px-3 py-2 text-xs font-semibold text-[#113821] hover:bg-[#113821]/5"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  JSON Yükle
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportJSON}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onBulkReplace([]);
+                    setStatusMsg("Odadaki tüm katılımcılar temizlendi.");
+                  }}
+                  className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                >
+                  Odayı Temizle
+                </button>
+              </>
+            )}
             {!confirmRoomDelete ? (
               <button
                 type="button"

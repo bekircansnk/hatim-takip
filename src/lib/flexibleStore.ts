@@ -2,13 +2,30 @@ import {
   collection,
   deleteDoc,
   doc,
+  increment,
   onSnapshot,
   setDoc,
   writeBatch,
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/lib/firebase";
-import { idbSet, normalizeRoomId } from "@/lib/persistence";
+import {
+  idbSet,
+  normalizeRoomId,
+  normalizeTurkishName,
+} from "@/lib/persistence";
 import { JuzSegmentClaim, ZikirEntry } from "@/types/hatim";
+
+export function isOwnedByDevice(
+  ownerDeviceId: string | undefined,
+  ownerName: string,
+  myDeviceId: string,
+  currentUserName: string
+): boolean {
+  if (ownerDeviceId) return ownerDeviceId === myDeviceId;
+  const cleanUser = normalizeTurkishName(currentUserName);
+  if (!cleanUser) return false;
+  return normalizeTurkishName(ownerName) === cleanUser;
+}
 
 type SegmentListener = (claims: JuzSegmentClaim[]) => void;
 type ZikirListener = (entries: ZikirEntry[]) => void;
@@ -87,32 +104,29 @@ export function subscribeSegments(
 }
 
 /**
- * Cüzün tamamını (aktif sayfa bölümüne göre tüm parçaları) tek tıkla alır (yalnızca boş parçaları doldurur).
+ * Cüzün kalan boş parçalarını tek tıkla alır (mevcut alınmış parçalara dokunmaz).
  */
 export async function claimWholeJuz(
   roomId: string,
   juz: number,
   ownerName: string,
-  existingClaims: JuzSegmentClaim[],
-  segmentNumbers: number[] = [1, 2, 3, 4]
+  ownerDeviceId: string,
+  emptySlots: { startPage: number; endPage: number; segment: number }[]
 ): Promise<void> {
+  if (emptySlots.length === 0) return;
   const safe = normalizeRoomId(roomId);
   const now = new Date().toISOString();
-  const occupied = new Set(
-    existingClaims.filter((c) => c.juz === juz).map((c) => c.segment)
-  );
-  const toCreate: JuzSegmentClaim[] = segmentNumbers
-    .filter((seg) => !occupied.has(seg))
-    .map((seg) => ({
-      id: `${juz}-${seg}`,
-      juz,
-      segment: seg,
-      ownerName,
-      isRead: false,
-      updatedAt: now,
-    }));
-
-  if (toCreate.length === 0) return;
+  const toCreate: JuzSegmentClaim[] = emptySlots.map((slot) => ({
+    id: `${juz}-p${slot.startPage}-${slot.endPage}`,
+    juz,
+    segment: slot.segment,
+    startPage: slot.startPage,
+    endPage: slot.endPage,
+    ownerName,
+    ownerDeviceId,
+    isRead: false,
+    updatedAt: now,
+  }));
 
   const db = getFirebaseDb();
   if (db) {
@@ -132,14 +146,20 @@ export async function claimSingleSegment(
   roomId: string,
   juz: number,
   segment: number,
-  ownerName: string
+  startPage: number,
+  endPage: number,
+  ownerName: string,
+  ownerDeviceId: string
 ): Promise<void> {
   const safe = normalizeRoomId(roomId);
   const item: JuzSegmentClaim = {
-    id: `${juz}-${segment}`,
+    id: `${juz}-p${startPage}-${endPage}`,
     juz,
     segment,
+    startPage,
+    endPage,
     ownerName,
+    ownerDeviceId,
     isRead: false,
     updatedAt: new Date().toISOString(),
   };
@@ -183,16 +203,11 @@ export async function toggleSegmentRead(
 
 export async function markWholeJuzRead(
   roomId: string,
-  juz: number,
-  ownerName: string,
-  claims: JuzSegmentClaim[],
+  targets: JuzSegmentClaim[],
   isRead: boolean
 ): Promise<void> {
-  const safe = normalizeRoomId(roomId);
-  const targets = claims.filter(
-    (c) => c.juz === juz && c.ownerName === ownerName
-  );
   if (targets.length === 0) return;
+  const safe = normalizeRoomId(roomId);
   const now = new Date().toISOString();
 
   const db = getFirebaseDb();
@@ -333,5 +348,37 @@ export async function deleteZikirEntry(
   }
 
   const list = loadLocalZikir(safe).filter((e) => e.id !== entryId);
+  saveLocalZikir(safe, list);
+}
+
+export async function incrementZikirReadCount(
+  roomId: string,
+  entryId: string,
+  delta: number,
+  maxCount: number
+): Promise<void> {
+  if (delta === 0) return;
+  const safe = normalizeRoomId(roomId);
+  const now = new Date().toISOString();
+
+  const db = getFirebaseDb();
+  if (db) {
+    await setDoc(
+      doc(db, "hatim_rooms", safe, "zikir", entryId),
+      { readCount: increment(delta), updatedAt: now },
+      { merge: true }
+    );
+    return;
+  }
+
+  const list = loadLocalZikir(safe).map((e) =>
+    e.id === entryId
+      ? {
+          ...e,
+          readCount: Math.max(0, Math.min(maxCount, e.readCount + delta)),
+          updatedAt: now,
+        }
+      : e
+  );
   saveLocalZikir(safe, list);
 }

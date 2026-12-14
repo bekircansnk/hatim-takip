@@ -83,24 +83,62 @@ export function subscribeRoomConfig(
   roomId: string,
   onUpdate: (room: RoomConfig) => void,
   fallbackTitle?: string,
-  fallbackStartDate?: string
+  fallbackStartDate?: string,
+  onLoaded?: () => void
 ): () => void {
   const safeRoom = normalizeRoomId(roomId);
+  const hasCachedMeta =
+    typeof window !== "undefined" &&
+    Boolean(window.localStorage.getItem(roomMetaKey(safeRoom)));
   const initial = loadRoomConfig(safeRoom, fallbackTitle, fallbackStartDate);
-  onUpdate(initial);
 
   const db = getFirebaseDb();
-  if (!db) return () => {};
+  if (!db) {
+    onUpdate(initial);
+    onLoaded?.();
+    return () => {};
+  }
 
-  return onSnapshot(doc(db, "hatim_rooms", safeRoom), (snap) => {
-    if (snap.exists()) {
-      const data = snap.data() as RoomConfig;
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(roomMetaKey(safeRoom), JSON.stringify(data));
-      }
-      onUpdate(data);
+  if (hasCachedMeta) {
+    onUpdate(initial);
+  }
+
+  let notifiedLoaded = false;
+  const markLoaded = () => {
+    if (!notifiedLoaded) {
+      notifiedLoaded = true;
+      onLoaded?.();
     }
-  });
+  };
+
+  return onSnapshot(
+    doc(db, "hatim_rooms", safeRoom),
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() as RoomConfig;
+        if (typeof window !== "undefined") {
+          try {
+            window.localStorage.setItem(
+              roomMetaKey(safeRoom),
+              JSON.stringify(data)
+            );
+          } catch {
+            // ignore
+          }
+        }
+        onUpdate(data);
+      } else if (!hasCachedMeta) {
+        onUpdate(initial);
+      }
+      markLoaded();
+    },
+    () => {
+      if (!hasCachedMeta) {
+        onUpdate(initial);
+      }
+      markLoaded();
+    }
+  );
 }
 
 /**

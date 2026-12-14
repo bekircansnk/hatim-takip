@@ -6,6 +6,41 @@
       "schedule": "0 6 * * *"
     }
   ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "hatim-takip-khaki.vercel.app"
+        }
+      ],
+      "destination": "https://hatim.pikselai.com/:path*",
+      "statusCode": 308
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "hatim-takip-.*\\.vercel\\.app"
+        }
+      ],
+      "destination": "https://hatim.pikselai.com/:path*",
+      "statusCode": 308
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "hatim-takip.vercel.app"
+        }
+      ],
+      "destination": "https://hatim.pikselai.com/:path*",
+      "statusCode": 308
+    }
+  ],
   "headers": [
     {
       "source": "/sw.js",

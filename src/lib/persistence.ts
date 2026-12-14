@@ -626,3 +626,96 @@ export async function loadSessionIdentity(): Promise<SessionIdentity | null> {
 
   return null;
 }
+
+const DEVICE_ID_KEY = "hatim_device_id_v1";
+const DEVICE_ID_COOKIE = "hatim_did_v1";
+
+function generateDeviceId(): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `dev-${rand}`;
+}
+
+function persistDeviceIdEverywhere(deviceId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DEVICE_ID_KEY, deviceId);
+  } catch {
+    // ignore
+  }
+  setCookie(DEVICE_ID_COOKIE, deviceId, 365);
+  void idbSet(DEVICE_ID_KEY, deviceId);
+  void vaultSet(DEVICE_ID_KEY, deviceId);
+}
+
+export function getOrCreateDeviceId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const local = window.localStorage.getItem(DEVICE_ID_KEY);
+    if (local && local.trim()) return local.trim();
+  } catch {
+    // ignore
+  }
+  const fromCookie = getCookie(DEVICE_ID_COOKIE);
+  if (fromCookie && fromCookie.trim()) {
+    persistDeviceIdEverywhere(fromCookie.trim());
+    return fromCookie.trim();
+  }
+  const fresh = generateDeviceId();
+  persistDeviceIdEverywhere(fresh);
+  return fresh;
+}
+
+export async function restoreDeviceId(): Promise<string> {
+  if (typeof window === "undefined") return "";
+  let local: string | null = null;
+  try {
+    local = window.localStorage.getItem(DEVICE_ID_KEY);
+  } catch {
+    // ignore
+  }
+  const fromCookie = getCookie(DEVICE_ID_COOKIE);
+  const [fromIdb, fromVault] = await Promise.all([
+    idbGet<string>(DEVICE_ID_KEY),
+    vaultGet<string>(DEVICE_ID_KEY),
+  ]);
+
+  const resolved =
+    [local, fromCookie, fromIdb, fromVault].find(
+      (v) => typeof v === "string" && v.trim().length > 0
+    )?.trim() || getOrCreateDeviceId();
+
+  persistDeviceIdEverywhere(resolved);
+  return resolved;
+}
+
+function roomUserNameKey(roomId: string): string {
+  return `hatim_flex_user_${normalizeRoomId(roomId)}_v1`;
+}
+
+export function loadRoomUserName(roomId: string): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(roomUserNameKey(roomId)) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveRoomUserName(roomId: string, name: string): void {
+  if (typeof window === "undefined") return;
+  const clean = name.trim();
+  const key = roomUserNameKey(roomId);
+  try {
+    if (clean) {
+      window.localStorage.setItem(key, clean);
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore
+  }
+  void idbSet(key, clean);
+}

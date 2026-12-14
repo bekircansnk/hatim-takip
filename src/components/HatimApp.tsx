@@ -19,18 +19,22 @@ import {
 import { subscribeSegments, subscribeZikir } from "@/lib/flexibleStore";
 import {
   RecentRoom,
+  getOrCreateDeviceId,
   hydrateRecentRoomsFromCloud,
   isRoomOwner,
   loadRecentRooms,
+  loadRoomUserName,
   loadSessionIdentity,
   markRoomOwner,
   migrateLegacyRoomsToFourDigit,
   normalizeRoomId,
   removeRecentRoom,
   requestPersistentStorage,
+  restoreDeviceId,
   restoreOwnerRooms,
   restoreRecentRooms,
   saveRecentRoom,
+  saveRoomUserName,
   saveSessionIdentity,
   toFourDigitCode,
   toggleArchiveRoom,
@@ -87,15 +91,16 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
   const [segmentClaims, setSegmentClaims] = useState<JuzSegmentClaim[]>([]);
   const [zikirEntries, setZikirEntries] = useState<ZikirEntry[]>([]);
   const [flexibleUserName, setFlexibleUserName] = useState<string>("");
+  const [deviceId, setDeviceId] = useState<string>(() =>
+    typeof window !== "undefined" ? getOrCreateDeviceId() : ""
+  );
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [roomConfigLoaded, setRoomConfigLoaded] = useState(false);
   const activeIdRef = useRef<string | null>(null);
+  const readyRef = useRef(false);
+  const configLoadedRef = useRef(false);
   const roomModeRef = useRef<string>("donerli");
-  useEffect(() => {
-    activeIdRef.current = activeId;
-  }, [activeId]);
-  useEffect(() => {
-    roomModeRef.current = roomConfig.mode ?? "donerli";
-  }, [roomConfig.mode]);
+  const autoOpenedRoomRef = useRef<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("personal");
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingTab, setOnboardingTab] = useState<"join" | "createRoom">(
@@ -113,6 +118,8 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     void requestPersistentStorage();
 
     async function initSession() {
+      const resolvedDeviceId = await restoreDeviceId();
+      setDeviceId(resolvedDeviceId);
       await restoreOwnerRooms();
       await restoreRecentRooms();
       migrateLegacyRoomsToFourDigit();
@@ -146,12 +153,14 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
         }
         setRoomConfig(merged);
         setRoomId(targetRoom);
+        setFlexibleUserName(loadRoomUserName(targetRoom));
 
         const matchedUser =
           urlKisi ||
           (saved?.roomId === targetRoom ? saved.participantId : null);
         if (matchedUser) {
           setActiveId(matchedUser);
+          activeIdRef.current = matchedUser;
           await saveSessionIdentity(targetRoom, matchedUser);
         }
       }
@@ -208,30 +217,56 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
   useEffect(() => {
     if (!sessionLoaded || !roomId) return;
 
-    const unsubRoom = subscribeRoomConfig(roomId, (cfg) => {
-      setRoomConfig(cfg);
-      saveRecentRoom({
-        id: cfg.id,
-        title: cfg.title,
-        startDate: cfg.startDate,
-        lastVisitedAt: new Date().toISOString(),
-        mode: cfg.mode,
-        ownerName: cfg.ownerName,
-        targetCount: cfg.targetCount,
-        unitLabel: cfg.unitLabel,
-        isOwner: isRoomOwner(cfg.id),
-      });
-      setRecentRooms(loadRecentRooms());
-    });
+    readyRef.current = false;
+    configLoadedRef.current = false;
+    autoOpenedRoomRef.current = null;
 
-    const unsub = subscribeParticipants((list) => {
-      setParticipants(list);
-      setReady(true);
-
-      if (!activeIdRef.current && roomModeRef.current === "donerli") {
+    const tryAutoOpenOnboarding = () => {
+      if (
+        readyRef.current &&
+        configLoadedRef.current &&
+        roomModeRef.current === "donerli" &&
+        !activeIdRef.current &&
+        autoOpenedRoomRef.current !== roomId
+      ) {
+        autoOpenedRoomRef.current = roomId;
         setOnboardingTab("join");
         setOnboardingOpen(true);
       }
+    };
+
+    const unsubRoom = subscribeRoomConfig(
+      roomId,
+      (cfg) => {
+        roomModeRef.current = cfg.mode ?? "donerli";
+        setRoomConfig(cfg);
+        saveRecentRoom({
+          id: cfg.id,
+          title: cfg.title,
+          startDate: cfg.startDate,
+          lastVisitedAt: new Date().toISOString(),
+          mode: cfg.mode,
+          ownerName: cfg.ownerName,
+          targetCount: cfg.targetCount,
+          unitLabel: cfg.unitLabel,
+          isOwner: isRoomOwner(cfg.id),
+        });
+        setRecentRooms(loadRecentRooms());
+      },
+      undefined,
+      undefined,
+      () => {
+        configLoadedRef.current = true;
+        setRoomConfigLoaded(true);
+        tryAutoOpenOnboarding();
+      }
+    );
+
+    const unsub = subscribeParticipants((list) => {
+      setParticipants(list);
+      readyRef.current = true;
+      setReady(true);
+      tryAutoOpenOnboarding();
     }, roomId);
 
     const unsubSeg = subscribeSegments(roomId, setSegmentClaims);
@@ -245,15 +280,16 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     };
   }, [roomId, sessionLoaded]);
 
+  const roomMode = roomConfig.mode ?? "donerli";
+
   const activeParticipant = useMemo(() => {
-    if (!participants.length) return null;
-    return (
-      participants.find((p) => p.id === activeId) ?? participants[0] ?? null
-    );
+    if (!participants.length || !activeId) return null;
+    return participants.find((p) => p.id === activeId) ?? null;
   }, [participants, activeId]);
 
   function handleSelectParticipant(id: string) {
     if (!roomId) return;
+    activeIdRef.current = id;
     setActiveId(id);
     void saveSessionIdentity(roomId, id);
   }
@@ -279,9 +315,13 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     });
     setRecentRooms(loadRecentRooms());
     setRoomConfig(room);
+    setRoomConfigLoaded(true);
+    roomModeRef.current = room.mode ?? "donerli";
     setRoomId(room.id);
+    activeIdRef.current = founder.id;
     setActiveId(founder.id);
     setFlexibleUserName(founder.name);
+    saveRoomUserName(room.id, founder.name);
     setActiveTab("personal");
     setOnboardingOpen(false);
     if (typeof window !== "undefined") {
@@ -300,9 +340,13 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
       await saveRoomConfig(cfg);
     }
     setRoomConfig(cfg);
+    roomModeRef.current = cfg.mode ?? "donerli";
+    setRoomConfigLoaded(false);
     setReady(false);
+    setFlexibleUserName(loadRoomUserName(clean));
     const saved = await loadSessionIdentity();
     const matched = saved?.roomId === clean ? saved.participantId : null;
+    activeIdRef.current = matched;
     setActiveId(matched);
     setRoomId(clean);
     setActiveTab("personal");
@@ -328,7 +372,11 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     setRecentRooms(loadRecentRooms());
     setRoomId(room.id);
     setRoomConfig(room);
+    roomModeRef.current = room.mode ?? "donerli";
+    setRoomConfigLoaded(true);
+    activeIdRef.current = null;
     setActiveId(null);
+    setFlexibleUserName(loadRoomUserName(room.id));
     setReady(false);
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", buildRoomPath(room.id));
@@ -337,6 +385,7 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
 
   function handleGoHome() {
     setRoomId(null);
+    setRoomConfigLoaded(false);
     setOnboardingOpen(false);
     setRecentRooms(loadRecentRooms());
     if (typeof window !== "undefined") {
@@ -358,8 +407,6 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     setCodeCopied(true);
     setTimeout(() => setCodeCopied(false), 2500);
   }
-
-  const roomMode = roomConfig.mode ?? "donerli";
 
   const tabs: { id: TabId; label: string; icon: React.ReactNode }[] =
     roomMode === "donerli"
@@ -460,7 +507,7 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
                 Yeni Oda
               </button>
 
-              {activeParticipant && (
+              {roomMode === "donerli" && activeParticipant && (
                 <button
                   type="button"
                   onClick={() => {
@@ -537,7 +584,7 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
               setRecentRooms(updated);
             }}
           />
-        ) : !ready ? (
+        ) : !ready || !roomConfigLoaded ? (
           <div className="rounded-2xl border border-[#113821]/10 bg-white p-10 text-center text-sm text-[#14261C]/65">
             Oda yükleniyor...
           </div>
@@ -545,25 +592,58 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
           <>
             {activeTab === "personal" && roomMode === "esnek" && (
               <FlexibleHatimView
+                key={roomConfig.id}
                 roomConfig={roomConfig}
                 claims={segmentClaims}
-                currentUserName={
-                  flexibleUserName || activeParticipant?.name || ""
-                }
-                onChangeUserName={setFlexibleUserName}
+                currentUserName={flexibleUserName}
+                deviceId={deviceId}
+                onChangeUserName={(nextName) => {
+                  setFlexibleUserName(nextName);
+                  if (roomId) saveRoomUserName(roomId, nextName);
+                }}
               />
             )}
 
             {activeTab === "personal" && roomMode === "zikir" && (
               <ZikirHatimView
+                key={roomConfig.id}
                 roomConfig={roomConfig}
                 entries={zikirEntries}
-                currentUserName={
-                  flexibleUserName || activeParticipant?.name || ""
-                }
-                onChangeUserName={setFlexibleUserName}
+                currentUserName={flexibleUserName}
+                deviceId={deviceId}
+                onChangeUserName={(nextName) => {
+                  setFlexibleUserName(nextName);
+                  if (roomId) saveRoomUserName(roomId, nextName);
+                }}
               />
             )}
+
+            {activeTab === "personal" &&
+              roomMode === "donerli" &&
+              !activeParticipant && (
+                <div className="mx-auto max-w-lg rounded-2xl border border-[#C5A059]/45 bg-white p-8 text-center shadow-sm">
+                  <h2 className="text-lg font-extrabold text-[#113821]">
+                    {roomConfig.title}
+                  </h2>
+                  <p className="mt-2 text-sm text-[#14261C]/75">
+                    Bu cihazda henüz bir katılımcı profili seçilmedi. Adınızı
+                    girerek veya kayıtlı isminizi seçerek hatim takviminizi
+                    başlatabilirsiniz.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingParticipant(null);
+                      setOnboardingTab("join");
+                      setOnboardingOpen(true);
+                    }}
+                    className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#113821] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1B5E20]"
+                  >
+                    <UserCheck className="h-4 w-4 text-[#D4AF37]" />
+                    Odaya Katıl / İsim Seç
+                  </button>
+                </div>
+              )}
 
             {activeTab === "personal" &&
               roomMode === "donerli" &&

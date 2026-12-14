@@ -1,4 +1,9 @@
-import { JuzSummary, Participant, ScheduleDay } from "@/types/hatim";
+import {
+  JuzSegmentClaim,
+  JuzSummary,
+  Participant,
+  ScheduleDay,
+} from "@/types/hatim";
 
 const MONTHS_TR = [
   "Ocak",
@@ -161,15 +166,48 @@ export function getEndJuz(startJuz: number): number {
   return ((safe - 1 + 29) % 30) + 1;
 }
 
+export function getJuzRange(
+  juz: number,
+  edition: "diyanet" | "medine" = "diyanet"
+): {
+  startPage: number;
+  endPage: number;
+  pageCount: number;
+  label: string;
+  quranComUrl: string;
+  diyanetUrl: string;
+} {
+  const safe = Math.min(30, Math.max(1, Math.round(juz) || 1));
+  let startPage: number;
+  let endPage: number;
+
+  if (edition === "medine") {
+    startPage = safe === 1 ? 1 : (safe - 1) * 20 + 2;
+    endPage = safe === 30 ? 604 : safe * 20 + 1;
+  } else {
+    startPage = (safe - 1) * 20 + 1;
+    endPage = safe === 30 ? 604 : safe * 20;
+  }
+
+  return {
+    startPage,
+    endPage,
+    pageCount: endPage - startPage + 1,
+    label: `${startPage}–${endPage}. sayfa`,
+    quranComUrl: `https://quran.com/juz/${safe}`,
+    diyanetUrl: "https://kuran.diyanet.gov.tr/mushaf",
+  };
+}
+
 /**
  * Standart Mushaf'ta cüzün sayfa aralığını döndürür (örn: 2. Cüz -> "21–40. sayfalar", 30. Cüz -> "581–604. sayfalar").
  */
 export function getJuzPageRange(juz: number): string {
-  const safe = Math.min(30, Math.max(1, Math.round(juz) || 1));
-  const start = (safe - 1) * 20 + 1;
-  const end = safe === 30 ? 604 : safe * 20;
-  return `${start}–${end}. sayfalar`;
+  const { startPage, endPage } = getJuzRange(juz, "diyanet");
+  return `${startPage}–${endPage}. sayfalar`;
 }
+
+export const ALLOWED_PAGE_STEPS = [1, 2, 4, 5, 10, 20] as const;
 
 export interface JuzSegmentDef {
   segment: number;
@@ -200,6 +238,101 @@ export function buildJuzSegments(pagesPerSegment = 5): JuzSegmentDef[] {
     seg += 1;
   }
   return result;
+}
+
+export interface JuzSlot {
+  key: string;
+  startPage: number;
+  endPage: number;
+  label: string;
+  shortLabel: string;
+  claim: JuzSegmentClaim | null;
+  segment: number;
+}
+
+export function resolveClaimPageRange(
+  claim: JuzSegmentClaim,
+  fallbackPagesPerSegment: number
+): { startPage: number; endPage: number } {
+  if (
+    typeof claim.startPage === "number" &&
+    typeof claim.endPage === "number" &&
+    claim.startPage >= 1 &&
+    claim.endPage <= 20 &&
+    claim.startPage <= claim.endPage
+  ) {
+    return { startPage: claim.startPage, endPage: claim.endPage };
+  }
+  const segs = buildJuzSegments(fallbackPagesPerSegment);
+  const found = segs.find((s) => s.segment === claim.segment);
+  if (found) return { startPage: found.startPage, endPage: found.endPage };
+  return { startPage: 1, endPage: 20 };
+}
+
+/**
+ * Tahribatsız bölünme: Mevcut alınmış/okunmuş parçaları olduğu gibi korur,
+ * yalnızca henüz alınmamış boş sayfa aralıklarını yeni `pagesPerSegment` adımına göre böler.
+ */
+export function computeJuzSlots(
+  juzClaims: JuzSegmentClaim[],
+  pagesPerSegment: number
+): JuzSlot[] {
+  const step = Math.max(1, Math.min(20, Math.round(pagesPerSegment || 5)));
+  const occupied = new Array<boolean>(21).fill(false);
+  const slots: JuzSlot[] = [];
+
+  for (const claim of juzClaims) {
+    const { startPage, endPage } = resolveClaimPageRange(claim, step);
+    for (let p = startPage; p <= endPage; p += 1) {
+      occupied[p] = true;
+    }
+    const shortLabel =
+      startPage === endPage ? `${startPage}` : `${startPage}–${endPage}`;
+    const label =
+      startPage === endPage
+        ? `${startPage}. Sayfa`
+        : `${startPage}–${endPage}. Sayfa`;
+    slots.push({
+      key: `claim-${claim.id}`,
+      startPage,
+      endPage,
+      label,
+      shortLabel,
+      claim,
+      segment: claim.segment,
+    });
+  }
+
+  let segCounter = 100;
+  let page = 1;
+  while (page <= 20) {
+    if (occupied[page]) {
+      page += 1;
+      continue;
+    }
+    let gapEnd = page;
+    while (gapEnd < 20 && !occupied[gapEnd + 1]) {
+      gapEnd += 1;
+    }
+    for (let s = page; s <= gapEnd; s += step) {
+      const e = Math.min(gapEnd, s + step - 1);
+      const shortLabel = s === e ? `${s}` : `${s}–${e}`;
+      const label = s === e ? `${s}. Sayfa` : `${s}–${e}. Sayfa`;
+      segCounter += 1;
+      slots.push({
+        key: `empty-${s}-${e}`,
+        startPage: s,
+        endPage: e,
+        label,
+        shortLabel,
+        claim: null,
+        segment: segCounter,
+      });
+    }
+    page = gapEnd + 1;
+  }
+
+  return slots.sort((a, b) => a.startPage - b.startPage);
 }
 
 /**
@@ -234,7 +367,7 @@ export const POPULAR_SURE_ZIKIR_PRESETS: SureZikirPreset[] = [
   { id: "tevhid", name: "Kelime-i Tevhid", category: "zikir", note: "70.000 Tevhid hatmi", suggestedTarget: 70000 },
   { id: "estagfirullah", name: "Estağfirullah", category: "zikir", note: "Tövbe & istiğfar zikri", suggestedTarget: 1000 },
   { id: "subhanallah", name: "Sübhânallâhi ve bihamdihî", category: "zikir", note: "Günlük tesbihat", suggestedTarget: 1000 },
-  { id: "ya-latif", name: "Yâ Latîf", category: "zikir", note: "Lütuf & kolaylık esması", suggestedTarget: 1664 },
+  { id: "ya-latif", name: "Yâ Latîf", category: "zikir", note: "Lütuf & kolaylık esması (129 ve katları)", suggestedTarget: 129 },
   { id: "ya-safi", name: "Yâ Şâfî", category: "zikir", note: "Hastalara şifa esması", suggestedTarget: 1000 },
 ];
 

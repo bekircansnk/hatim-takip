@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Archive,
   ArchiveRestore,
@@ -34,7 +36,12 @@ import {
   normalizeRoomId,
   normalizeTurkishName,
 } from "@/lib/persistence";
-import { HatimMode, Participant, RoomConfig } from "@/types/hatim";
+import {
+  HatimMode,
+  Participant,
+  RoomConfig,
+  ZikirReadingConfig,
+} from "@/types/hatim";
 import { HatimDatePicker } from "./HatimDatePicker";
 import { JuzGridPicker } from "./JuzGridPicker";
 
@@ -58,6 +65,7 @@ export function LandingView({
   onJoinRoomByInput,
   onToggleArchiveRoom,
 }: LandingViewProps) {
+  const router = useRouter();
   const todayISO = useMemo(() => getTodayIstanbulISO(), []);
 
   // Yeni oda formu state'leri
@@ -66,11 +74,10 @@ export function LandingView({
   const [startDate, setStartDate] = useState(todayISO);
   const [adminPin, setAdminPin] = useState("1453");
   const [pagesPerSegment, setPagesPerSegment] = useState(5);
-  const [targetCount, setTargetCount] = useState(20);
-  const [unitLabel, setUnitLabel] = useState("Yâsîn-i Şerîf");
-  const [selectedReadings, setSelectedReadings] = useState<string[]>([
-    "Yâsîn-i Şerîf",
+  const [readings, setReadings] = useState<ZikirReadingConfig[]>([
+    { id: "yasin", name: "Yâsîn-i Şerîf", targetCount: 20 },
   ]);
+  const [customReadingName, setCustomReadingName] = useState("");
   const [presetSearch, setPresetSearch] = useState("");
   const [presetCategory, setPresetCategory] = useState<
     "all" | "sure" | "salavat" | "zikir"
@@ -106,6 +113,28 @@ export function LandingView({
       const now = new Date().toISOString();
       const roomId = generateRoomCode();
 
+      const activeReadings: ZikirReadingConfig[] =
+        readings.length > 0
+          ? readings
+          : customReadingName.trim()
+          ? [
+              {
+                id: `custom-${Date.now().toString(36)}`,
+                name: customReadingName.trim(),
+                targetCount: 20,
+              },
+            ]
+          : [];
+      if (roomMode === "zikir" && activeReadings.length === 0) {
+        return;
+      }
+
+      const totalZikirTarget = activeReadings.reduce(
+        (sum, r) => sum + Math.max(1, r.targetCount),
+        0
+      );
+      const combinedLabel = activeReadings.map((r) => r.name).join(" + ");
+
       const room: RoomConfig = {
         id: roomId,
         title: cleanTitle,
@@ -121,9 +150,10 @@ export function LandingView({
           : {}),
         ...(roomMode === "zikir"
           ? {
-              targetCount,
-              unitLabel: unitLabel.trim() || "Adet",
-              ...(selectedReadings.length > 0 ? { selectedReadings } : {}),
+              targetCount: totalZikirTarget,
+              unitLabel: combinedLabel || "Adet",
+              selectedReadings: activeReadings.map((r) => r.name),
+              readings: activeReadings,
             }
           : {}),
         adminPin: adminPin.trim() || "1453",
@@ -163,10 +193,17 @@ export function LandingView({
     const raw = joinInput.trim();
     if (!raw) return;
 
-    // Kısa oda linki (/o/4829) veya eski ?oda= linki yapıştırıldıysa kodu çıkar
+    // Kısa oda linki (/o/4829, /evrad/4829) veya eski ?oda= linki yapıştırıldıysa kodu çıkar
     if (raw.startsWith("http://") || raw.startsWith("https://")) {
       try {
         const parsed = new URL(raw);
+        const evradMatch = parsed.pathname.match(/\/evrad\/([^/?#]+)/);
+        if (evradMatch?.[1]) {
+          router.push(
+            `/evrad/${encodeURIComponent(decodeURIComponent(evradMatch[1]))}`
+          );
+          return;
+        }
         const pathMatch = parsed.pathname.match(/\/o\/([^/?#]+)/);
         if (pathMatch?.[1]) {
           onJoinRoomByInput(normalizeRoomId(decodeURIComponent(pathMatch[1])));
@@ -464,12 +501,12 @@ export function LandingView({
           </div>
 
           <form onSubmit={handleCreateSubmit} className="space-y-4">
-            {/* Sade 3 Hatim Modu Seçici */}
+            {/* 4 Hatim & Evrâd Modu Seçici */}
             <div>
               <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#113821]/80">
-                Hatim Türü
+                Hatim &amp; Evrâd Türü
               </span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {(
                   [
                     {
@@ -509,6 +546,21 @@ export function LandingView({
                     </div>
                   </button>
                 ))}
+
+                <Link
+                  href="/evrad"
+                  className="group flex flex-col justify-between rounded-xl border-2 border-[#C5A059]/70 bg-gradient-to-br from-[#FAF6EA] to-white p-2.5 text-left transition hover:border-[#113821] hover:shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-extrabold text-[#113821]">
+                      Büyük Cevşen &amp; Evrâd
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#C5A059] transition-transform group-hover:translate-x-0.5 group-hover:text-[#113821]" />
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-medium text-[#7A5912]">
+                    100 Bab, 8 hazır şablon
+                  </div>
+                </Link>
               </div>
             </div>
 
@@ -564,8 +616,8 @@ export function LandingView({
                     { val: 1, label: "1 Sayfa" },
                     { val: 2, label: "2'şer" },
                     { val: 4, label: "4'er" },
-                    { val: 5, label: "5'er (Hizb)" },
-                    { val: 10, label: "10 (Yarım)" },
+                    { val: 5, label: "5'er (1 Hizb)" },
+                    { val: 10, label: "10 (Yarım Cüz)" },
                     { val: 20, label: "20 (Tam Cüz)" },
                   ].map((p) => (
                     <button
@@ -581,25 +633,6 @@ export function LandingView({
                       {p.label}
                     </button>
                   ))}
-
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-semibold text-[#14261C]/70">
-                      Özel:
-                    </span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={pagesPerSegment}
-                      onChange={(e) =>
-                        setPagesPerSegment(
-                          Math.max(1, Math.min(20, Number(e.target.value) || 1))
-                        )
-                      }
-                      aria-label="Özel sayfa sayısı"
-                      className="w-16 rounded-xl border border-[#113821]/20 bg-white px-2.5 py-1.5 text-center font-mono text-xs font-bold text-[#113821] outline-none focus:border-[#113821]"
-                    />
-                  </div>
                 </div>
 
                 <p className="text-[11px] text-[#14261C]/65">
@@ -611,7 +644,7 @@ export function LandingView({
                       .join(", ")}
                     {buildJuzSegments(pagesPerSegment).length > 6 ? " ..." : ""}
                   </span>{" "}
-                  (Oda içinden her zaman değiştirebilirsiniz)
+                  (Sonradan yalnızca Yönetici Ayarları&apos;ndan değiştirilebilir)
                 </p>
               </div>
             )}
@@ -677,18 +710,30 @@ export function LandingView({
                         normalizeTurkishName(p.note).includes(q)
                       );
                     }).map((preset) => {
-                      const isSelected = selectedReadings.includes(preset.name);
+                      const isSelected = readings.some(
+                        (r) => r.id === preset.id || r.name === preset.name
+                      );
                       return (
                         <button
                           key={preset.id}
                           type="button"
                           onClick={() => {
-                            const next = isSelected
-                              ? selectedReadings.filter((x) => x !== preset.name)
-                              : [...selectedReadings, preset.name];
-                            setSelectedReadings(next);
-                            if (next.length > 0) {
-                              setUnitLabel(next.join(" + "));
+                            if (isSelected) {
+                              setReadings((prev) =>
+                                prev.filter(
+                                  (r) =>
+                                    r.id !== preset.id && r.name !== preset.name
+                                )
+                              );
+                            } else {
+                              setReadings((prev) => [
+                                ...prev,
+                                {
+                                  id: preset.id,
+                                  name: preset.name,
+                                  targetCount: 20,
+                                },
+                              ]);
                             }
                           }}
                           className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
@@ -712,85 +757,148 @@ export function LandingView({
                       );
                     })}
                   </div>
+                </div>
 
-                  {selectedReadings.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {selectedReadings.map((name) => (
-                        <span
-                          key={name}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#113821] px-2.5 py-1 text-[11px] font-semibold text-white"
+                {/* Özel Sure / Zikir Ekleme */}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={customReadingName}
+                    onChange={(e) => setCustomReadingName(e.target.value)}
+                    placeholder="Özel sure veya zikir adı ekle..."
+                    className="flex-1 rounded-xl border border-[#113821]/20 bg-white px-3 py-2 text-xs outline-none focus:border-[#113821]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = customReadingName.trim();
+                      if (!clean) return;
+                      if (
+                        readings.some(
+                          (r) =>
+                            normalizeTurkishName(r.name) ===
+                            normalizeTurkishName(clean)
+                        )
+                      ) {
+                        setCustomReadingName("");
+                        return;
+                      }
+                      setReadings((prev) => [
+                        ...prev,
+                        {
+                          id: `custom-${Date.now().toString(36)}-${Math.random()
+                            .toString(36)
+                            .slice(2, 5)}`,
+                          name: clean,
+                          targetCount: 20,
+                        },
+                      ]);
+                      setCustomReadingName("");
+                    }}
+                    className="rounded-xl border border-[#113821] bg-white px-3.5 py-2 text-xs font-bold text-[#113821] hover:bg-[#113821] hover:text-white"
+                  >
+                    + Ekle
+                  </button>
+                </div>
+
+                {/* Kalem Bazlı Hedef Listesi */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#113821]">
+                      Seçilen Sure & Zikir Hedefleri ({readings.length})
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#14261C]/65">
+                      Varsayılan hedef: 20 adet
+                    </span>
+                  </div>
+
+                  {readings.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-amber-400 bg-amber-50 px-3 py-3 text-xs font-medium text-amber-900">
+                      Lütfen en az bir sure veya zikir seçin ya da yukarıdan
+                      ekleyin.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {readings.map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-[#113821]/15 bg-white p-3"
                         >
-                          {name}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = selectedReadings.filter(
-                                (x) => x !== name
-                              );
-                              setSelectedReadings(next);
-                              if (next.length > 0) {
-                                setUnitLabel(next.join(" + "));
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-[#113821]">
+                              {item.name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReadings((prev) =>
+                                  prev.filter((r) => r.id !== item.id)
+                                )
                               }
-                            }}
-                            aria-label={`${name} kaldır`}
-                            className="rounded hover:bg-white/20"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
+                              aria-label={`${item.name} kaldır`}
+                              className="rounded-lg p-1 text-[#14261C]/50 hover:bg-red-50 hover:text-red-600"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] font-semibold text-[#14261C]/70">
+                                Hedef:
+                              </span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={1000000}
+                                value={item.targetCount}
+                                onChange={(e) => {
+                                  const nextVal = Math.max(
+                                    1,
+                                    Number(e.target.value) || 1
+                                  );
+                                  setReadings((prev) =>
+                                    prev.map((r) =>
+                                      r.id === item.id
+                                        ? { ...r, targetCount: nextVal }
+                                        : r
+                                    )
+                                  );
+                                }}
+                                aria-label={`${item.name} hedef adet`}
+                                className="w-24 rounded-lg border border-[#113821]/20 bg-[#FAF9F5] px-2.5 py-1 font-mono text-xs font-bold text-[#113821] outline-none focus:border-[#113821] focus:bg-white"
+                              />
+                            </div>
+
+                            <div className="flex flex-wrap gap-1">
+                              {[20, 41, 100, 313, 1000, 4444].map((val) => (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  onClick={() =>
+                                    setReadings((prev) =>
+                                      prev.map((r) =>
+                                        r.id === item.id
+                                          ? { ...r, targetCount: val }
+                                          : r
+                                      )
+                                    )
+                                  }
+                                  className={`rounded-lg px-2 py-1 font-mono text-[11px] font-bold transition ${
+                                    item.targetCount === val
+                                      ? "bg-[#113821] text-white"
+                                      : "border border-[#113821]/15 bg-[#FAF9F5] text-[#113821] hover:border-[#C5A059]"
+                                  }`}
+                                >
+                                  {val}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
                       ))}
                     </div>
                   )}
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#113821]/80">
-                      Okunacak Sure / Zikir Adı
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={unitLabel}
-                      onChange={(e) => setUnitLabel(e.target.value)}
-                      placeholder="Yâsîn-i Şerîf, Fetih, Salavat..."
-                      className="w-full rounded-xl border border-[#113821]/20 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#113821]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[#113821]/80">
-                      Toplam Hedef Adet
-                    </label>
-                    <div className="space-y-1.5">
-                      <input
-                        type="number"
-                        min={1}
-                        max={100000}
-                        required
-                        value={targetCount}
-                        onChange={(e) =>
-                          setTargetCount(Math.max(1, Number(e.target.value)))
-                        }
-                        className="w-full rounded-xl border border-[#113821]/20 bg-white px-3.5 py-2.5 font-mono text-sm outline-none focus:border-[#113821]"
-                      />
-                      <div className="flex flex-wrap gap-1">
-                        {[20, 41, 100, 313, 1000, 4444].map((val) => (
-                          <button
-                            key={val}
-                            type="button"
-                            onClick={() => setTargetCount(val)}
-                            className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold transition ${
-                              targetCount === val
-                                ? "bg-[#113821] text-white"
-                                : "bg-white text-[#113821] border border-[#113821]/15 hover:border-[#C5A059]"
-                            }`}
-                          >
-                            {val}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
                 </div>
               </div>
             ) : (

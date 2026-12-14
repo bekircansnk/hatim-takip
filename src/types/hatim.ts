@@ -62,6 +62,12 @@ export interface JuzSummary {
   theme: string;
 }
 
+export interface ZikirReadingConfig {
+  id: string;
+  name: string;
+  targetCount: number;
+}
+
 export interface RoomConfig {
   id: string;
   title: string;
@@ -77,6 +83,8 @@ export interface RoomConfig {
   unitLabel?: string;
   /** Sure/Zikir modunda birden fazla seçilen okuma başlıkları */
   selectedReadings?: string[];
+  /** Sure/Zikir modunda kalem bazlı hedef yapılandırması */
+  readings?: ZikirReadingConfig[];
   /** Oda yöneticisi şifresi */
   adminPin?: string;
   /** Odayı kuran kişinin adı */
@@ -86,11 +94,14 @@ export interface RoomConfig {
 
 /** Esnek Hibrit Hatim: Her cüz seçilen sayfa adımına göre (1..20 sayfa) parçalara bölünür */
 export interface JuzSegmentClaim {
-  /** Benzersiz anahtar: `${juz}-${segment}` */
+  /** Benzersiz anahtar */
   id: string;
   juz: number;
   segment: number;
+  startPage?: number;
+  endPage?: number;
   ownerName: string;
+  ownerDeviceId?: string;
   isRead: boolean;
   updatedAt: string;
 }
@@ -99,6 +110,9 @@ export interface JuzSegmentClaim {
 export interface ZikirEntry {
   id: string;
   participantName: string;
+  ownerDeviceId?: string;
+  readingId?: string;
+  readingName?: string;
   count: number;
   readCount: number;
   updatedAt: string;

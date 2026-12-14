@@ -7,7 +7,7 @@ export async function GET() {
     process.env.VERCEL_GIT_COMMIT_SHA ||
     "v1";
 
-  const cacheVersion = `hatim-shell-${buildId}`;
+  const cacheVersion = `hatim-shell-v2-${buildId}`;
 
   const swCode = `const CACHE_VERSION = ${JSON.stringify(cacheVersion)};
 const USER_VAULT_CACHE = "hatim-user-vault-v1";
