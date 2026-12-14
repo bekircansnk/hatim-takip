@@ -127,11 +127,17 @@ export async function fetchKnownRoomsFromCloud(
   return results.filter((r): r is RoomConfig => r !== null);
 }
 
-export function buildRoomInviteUrl(room: RoomConfig): string {
-  if (typeof window === "undefined") {
-    return `https://hatim.pikselai.com/o/${encodeURIComponent(room.id)}`;
-  }
-  return `${window.location.origin}/o/${encodeURIComponent(room.id)}`;
+export const CANONICAL_APP_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://hatim.pikselai.com"
+).replace(/\/+$/, "");
+
+export function buildRoomPath(roomId: string): string {
+  return `/o/${encodeURIComponent(roomId)}`;
+}
+
+export function buildRoomInviteUrl(room: RoomConfig | string): string {
+  const id = typeof room === "string" ? room : room.id;
+  return `${CANONICAL_APP_URL}${buildRoomPath(id)}`;
 }
 
 const ACTIVE_USER_KEY = "hatim_takip_active_user_v1";

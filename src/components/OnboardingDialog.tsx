@@ -19,6 +19,7 @@ import {
   getTodayIstanbulISO,
 } from "@/lib/calendar";
 import { findParticipantByName, generateRoomCode } from "@/lib/persistence";
+import { buildRoomInviteUrl } from "@/lib/store";
 import { Participant, RoomConfig } from "@/types/hatim";
 import { HatimDatePicker } from "./HatimDatePicker";
 import { RubElHizbIcon } from "./HatimIcons";
@@ -179,9 +180,7 @@ function OnboardingDialogInner({
         createdAt: new Date().toISOString(),
       };
       await onCreateRoom(room);
-      if (typeof window !== "undefined") {
-        setCreatedRoomLink(`${window.location.origin}/o/${room.id}`);
-      }
+      setCreatedRoomLink(buildRoomInviteUrl(room));
     } finally {
       setSaving(false);
     }

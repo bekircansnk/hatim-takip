@@ -26,6 +26,7 @@ import {
   isStandalonePWA,
   subscribeToPushNotifications,
 } from "@/lib/push";
+import { CANONICAL_APP_URL } from "@/lib/store";
 import { Participant } from "@/types/hatim";
 import { RubElHizbIcon } from "./HatimIcons";
 import { PastDaysCatchupBanner } from "./PastDaysCatchupBanner";
@@ -134,7 +135,7 @@ export function PersonalCalendarTab({
 
   async function handleCopyPersonalLink() {
     if (typeof window === "undefined") return;
-    const url = `${window.location.origin}/o/${encodeURIComponent(
+    const url = `${CANONICAL_APP_URL}/o/${encodeURIComponent(
       roomId
     )}?k=${encodeURIComponent(participant.id)}`;
     await navigator.clipboard.writeText(url);

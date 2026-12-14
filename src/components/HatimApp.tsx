@@ -37,6 +37,7 @@ import {
 } from "@/lib/persistence";
 import {
   buildRoomInviteUrl,
+  buildRoomPath,
   bulkReplaceParticipants,
   deleteParticipant,
   deleteRoomCompletely,
@@ -284,8 +285,7 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     setActiveTab("personal");
     setOnboardingOpen(false);
     if (typeof window !== "undefined") {
-      const invite = buildRoomInviteUrl(room);
-      window.history.replaceState(null, "", invite);
+      window.history.replaceState(null, "", buildRoomPath(room.id));
     }
   }
 
@@ -307,7 +307,7 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     setRoomId(clean);
     setActiveTab("personal");
     if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", buildRoomInviteUrl(cfg));
+      window.history.replaceState(null, "", buildRoomPath(cfg.id));
     }
   }
 
@@ -331,7 +331,7 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
     setActiveId(null);
     setReady(false);
     if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", buildRoomInviteUrl(room));
+      window.history.replaceState(null, "", buildRoomPath(room.id));
     }
   }
 
@@ -682,7 +682,7 @@ export function HatimApp({ initialRoomCode }: HatimAppProps = {}) {
                       window.history.replaceState(
                         null,
                         "",
-                        buildRoomInviteUrl(nextCfg)
+                        buildRoomPath(nextCfg.id)
                       );
                     }
                   }}
