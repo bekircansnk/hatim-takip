@@ -1,17 +1,16 @@
-<!-- BEGIN:nextjs-agent-rules -->
+# HatimTakip — Proje Kuralları (AGENTS.md)
 
-## This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
-
-<!-- BEGIN:nextjs-agent-upgrade -->
-
-## Next.js upgrade reminders
-
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->
+1. **Canlı Domain & Yayın (Yerel Sunucu Açılmaz):**
+   - Canlı adres: `https://hatim.pikselai.com/` (`bekircans-projects/hatim-takip`).
+   - Bu projede test için yerel sunucu (`localhost:3000`) açılmaz; doğrulama `pnpm exec tsc --noEmit && pnpm lint && pnpm build` sonrası doğrudan `npx vercel --prod --yes` ile canlıda yapılır.
+2. **Sıfır Sahte Veri & Teknik Dil Yasağı:**
+   - Başlangıçta sahte katılımcı/oda (`seed`) eklenmez.
+   - Arayüzde teknik durum rozetleri (`Tarayıcı Kaydı`, `Lokalden Buluta Aktar` vb.) gösterilmez; bulut senkronizasyonu arka planda tam otomatik çalışır.
+3. **Oda & Tarih Tek Otorite Kuralı:**
+   - Oda kodu 4 haneli sayısal koddur (`/o/XXXX`) ve yalnızca paylaşım içindir; ekranda kullanıcının yazdığı gerçek oda adı gösterilir.
+   - Odanın başlangıç tarihi (`roomConfig.startDate`) oda kurucusu tarafından belirlenir ve odaya katılan herkes için sabittir; katılımcı yalnızca adını ve başlangıç cüzünü seçer.
+4. **Kalıcı Hafıza & Yetki:**
+   - Odalar sınırsızdır ve `localStorage` + `IndexedDB` + `Cookie` + Firestore `hatim_rooms` ile senkronize edilir.
+   - Oda silme yetkisi yalnızca oda kurucusunda (`isRoomOwner`) veya oda PIN'ini bilen yöneticidedir.
+5. **Safari PWA Güncelleme Kuralı:**
+   - `public/sw.js` her değişiklikte `CACHE_VERSION` artırılır; `vercel.json` cache header'ları ve `updateViaCache: "none"` korunur.

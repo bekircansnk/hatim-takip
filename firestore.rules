@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /hatim_participants/{participantId} {
+      allow read, write: if true;
+    }
+    match /hatim_rooms/{roomId} {
+      allow read, write: if true;
+      match /participants/{participantId} {
+        allow read, write: if true;
+      }
+      match /segments/{segmentId} {
+        allow read, write: if true;
+      }
+      match /zikir/{entryId} {
+        allow read, write: if true;
+      }
+    }
+    match /push_subscriptions/{subId} {
+      allow read, write: if false;
+    }
+  }
+}
